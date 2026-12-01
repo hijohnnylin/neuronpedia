@@ -1,3 +1,6 @@
+# Bulk data: do not crawl. Download the public exports (activations, explanations, metadata):
+# https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/
+
 User-agent: *
 Allow: /api/og/*
 Disallow: /api

@@ -6,6 +6,7 @@ import { API_KEY_HEADER_NAME, CONTACT_EMAIL_ADDRESS, ENABLE_RATE_LIMITER, HIGHER
 import { getLegacyModelIdRedirect } from './lib/utils/legacy-model-id';
 
 const RATE_LIMIT_WINDOW = '60 m';
+const BULK_EXPORTS_URL = 'https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/';
 
 const NO_LIMIT_ENDPOINTS = ['/api/steer-load'];
 
@@ -164,6 +165,7 @@ export default async function middleware(request: NextRequest) {
   let wasRateLimited = false;
   let foundEndpoint = '';
   let foundEndpointLimit = 0;
+  let resetAt = 0;
   const remaining = 0;
 
   const apiKey = request.headers.get(API_KEY_HEADER_NAME);
@@ -178,6 +180,7 @@ export default async function middleware(request: NextRequest) {
       wasRateLimited = !success;
       foundEndpoint = endpoint;
       foundEndpointLimit = limit;
+      resetAt = reset;
       // if not rated limited by this endpoint, keep going to find endpoints that might be rate limited
       if (wasRateLimited) {
         break;
@@ -191,9 +194,13 @@ export default async function middleware(request: NextRequest) {
         limitPerWindow: foundEndpointLimit,
         requestWindow: RATE_LIMIT_WINDOW,
         remainingRequests: remaining,
-        error: `Rate limit exceeded for this endpoint. The limit for this endpoint (${foundEndpoint}) is ${foundEndpointLimit} requests per ${RATE_LIMIT_WINDOW}. Contact ${CONTACT_EMAIL_ADDRESS} to increase your rate limit.`,
+        error: `Rate limit exceeded for this endpoint. The limit for this endpoint (${foundEndpoint}) is ${foundEndpointLimit} requests per ${RATE_LIMIT_WINDOW}. For bulk data, download the public exports at ${BULK_EXPORTS_URL} instead of crawling. Contact ${CONTACT_EMAIL_ADDRESS} to increase your rate limit.`,
+        bulkExportsUrl: BULK_EXPORTS_URL,
       },
-      { status: 429 },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) },
+      },
     );
   }
 
