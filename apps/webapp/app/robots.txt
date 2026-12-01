@@ -8,3 +8,19 @@ Disallow: /api
 # Google's general crawler. Google Search uses Googlebot, not this.
 User-agent: GoogleOther
 Disallow: /
+
+# AI training crawlers: no feature, head or user pages (paths with 3 or more parts).
+# Search engines and fetches made for a user (Claude-User, ChatGPT-User) use other names.
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: GPTBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+User-agent: meta-externalagent
+User-agent: Bytespider
+User-agent: Amazonbot
+User-agent: cohere-ai
+User-agent: Reflectionbot
+Disallow: /api
+Disallow: /*/*/
