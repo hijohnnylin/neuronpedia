@@ -1,3 +1,7 @@
 User-agent: *
 Allow: /api/og/*
 Disallow: /api
+
+# Google's general crawler. Google Search uses Googlebot, not this.
+User-agent: GoogleOther
+Disallow: /
