@@ -140,10 +140,11 @@ export default async function Page(props: {
     sourceSet?: string;
   }>;
 }) {
-  const searchParams = await props.searchParams;
-  // A repeated query key (?slug=a&slug=b) arrives as an array.
-  const rawSlug: string | string[] | undefined = searchParams.slug;
-  searchParams.slug = Array.isArray(rawSlug) ? rawSlug[0] : rawSlug;
+  const rawSearchParams: Record<string, string | string[] | undefined> = await props.searchParams;
+  // A repeated query key (?slug=a&slug=b) arrives as an array. Use the first value.
+  const searchParams = Object.fromEntries(
+    Object.entries(rawSearchParams).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value]),
+  ) as Awaited<typeof props.searchParams>;
   const params = await props.params;
   const { modelId } = params;
   const session = await getServerSession(authOptions);

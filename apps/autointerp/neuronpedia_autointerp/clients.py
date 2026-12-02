@@ -26,9 +26,18 @@ class LowReasoningOpenRouter(OpenRouter):
             "reasoning": {"effort": REASONING_EFFORT},
         }
 
+    def postprocess(self, response: Any) -> Response:
+        """Return the reply text. Raise when the model sent no text, so the parsers never get None."""
+        choice = response.json()["choices"][0]
+        content = choice["message"].get("content")
+        if not content:
+            raise ValueError(f"The model returned no text (finish_reason={choice.get('finish_reason')!r})")
+        return Response(content)
+
     async def generate(self, prompt: Any, raw: bool = False, max_retries: int = 1, **kwargs: Any) -> Response:
         """Send the request and return the reply text, with the same retries as the parent."""
         data = self.request_body(prompt, **kwargs)
+        last_error = "no attempts made"
         for attempt in range(max_retries):
             try:
                 response = await self.client.post(url=self.url, json=data, headers=self.headers)
@@ -36,9 +45,11 @@ class LowReasoningOpenRouter(OpenRouter):
                     return response.json()
                 return self.postprocess(response)
             except json.JSONDecodeError:
-                logger.warning(f"Attempt {attempt + 1}: Invalid JSON response, retrying...")
+                last_error = "Invalid JSON response"
+                logger.warning(f"Attempt {attempt + 1}: {last_error}, retrying...")
             except Exception as e:
-                logger.warning(f"Attempt {attempt + 1}: {e!s}, retrying...")
+                last_error = str(e)
+                logger.warning(f"Attempt {attempt + 1}: {last_error}, retrying...")
             await sleep(1)
         logger.error("All retry attempts failed.")
-        raise RuntimeError("Failed to generate text after multiple attempts.")
+        raise RuntimeError(f"Failed to generate text after {max_retries} attempt(s): {last_error}")
