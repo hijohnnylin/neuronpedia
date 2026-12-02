@@ -23,6 +23,8 @@ export const IGNORE_ERRORS: (string | RegExp)[] = [
   'runtime.sendMessage',
   'chrome: call method',
   'The provider is disconnected from all chains',
+  'Cannot redefine property: vultisig',
+  'Talisman extension has not been configured',
   // In-app browsers and WebViews.
   'zaloJSV2',
   'Java bridge method invocation error',
