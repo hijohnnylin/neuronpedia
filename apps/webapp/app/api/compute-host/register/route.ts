@@ -5,10 +5,14 @@ import { ComputeService } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
+// A fleet config id. The uptime monitor matches a replacement pod to its check by
+// this name, so a free-form label would split the check's history.
+const HOST_NAME = /^(inference|graph|nla|autointerp|sparsity|openaudit)(-[a-z0-9.-]+)?$/;
+
 const RegisterSchema = z
   .object({
     // Fleet profile that launched this host, e.g. "inference-gemma-2-2b-a".
-    name: z.string().min(1),
+    name: z.string().regex(HOST_NAME, 'name must be a fleet config id, e.g. "inference-gemma-2-2b-a" or "sparsity"'),
     // Trailing slashes are stripped so the same host cannot register twice under
     // two spellings of one URL.
     hostUrl: z
