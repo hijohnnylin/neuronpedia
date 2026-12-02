@@ -145,7 +145,8 @@ export default function ExplanationsSearcher({
 
   const modelIdChanged = (newModelId: string) => {
     setModelId(newModelId);
-    const newSourceSet = getSourceSetsForModelId(newModelId).sort((a, b) => a.name.localeCompare(b.name))[0].name;
+    const newSourceSet =
+      getSourceSetsForModelId(newModelId).sort((a, b) => a.name.localeCompare(b.name))[0]?.name ?? DEFAULT_SOURCESET;
     setSourceSet(newSourceSet);
     setSelectedLayers([]);
   };

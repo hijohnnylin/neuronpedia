@@ -1655,7 +1655,7 @@
     },
     "/describe": {
       "post": {
-        "description": "Describe activation vector(s) in natural language, with optional MSE scores.\n\nSet stream=true to receive partial text updates as SSE events.\nStreaming events:\n  - Partial: {\"index\": i, \"text\": \"partial...\", \"done\": false}\n  - Final:   {\"index\": i, \"description\": \"...\", \"mse\": ..., \"cosine_similarity\": ...}\n  - End:     [DONE]",
+        "description": "Describe activation vector(s) in natural language, with optional MSE scores.\n\nSet stream=true to receive partial text updates as SSE events.\nStreaming events:\n  - Partial: {\"index\": i, \"text\": \"partial...\", \"done\": false}\n  - Final:   {\"index\": i, \"description\": \"...\", \"mse\": ..., \"cosine_similarity\": ...}\n  - End:     [DONE]\n  - Failure: {\"error\": \"...\"} as the last frame, with no [DONE]",
         "operationId": "describe_describe_post",
         "parameters": [
           {

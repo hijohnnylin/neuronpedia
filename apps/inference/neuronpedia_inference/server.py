@@ -106,6 +106,8 @@ from neuronpedia_inference.shared import (  # noqa: F401
     RecoverableOutOfMemory,
     RequestBusy,
     RequestTooLarge,
+    SlotTimeout,
+    UserInputError,
     configure_budget,
     configure_limiter,
 )
@@ -185,15 +187,30 @@ def _vllm_max_num_batched_tokens() -> int | None:
     and KV instead of buffer rows no request reaches. A pinned value is kept when it fits, so this
     only ever lowers the ceiling; it never asks for more than the engine would allow.
     """
-    raw = os.getenv("MAX_NUM_BATCHED_TOKENS")
+    return _positive_int_env("MAX_NUM_BATCHED_TOKENS")
+
+
+def _vllm_max_num_seqs() -> int | None:
+    """``MAX_NUM_SEQS``: the most sequences vLLM decodes at once. Unset is vLLM's default, 128.
+
+    On a hybrid model (linear attention or Mamba layers) each sequence needs one state cache
+    block. When there are fewer, the engine starts vLLM again with the block count; setting this
+    skips that second start. The server runs at most ``MAX_CONCURRENT_REQUESTS`` requests at once.
+    """
+    return _positive_int_env("MAX_NUM_SEQS")
+
+
+def _positive_int_env(name: str) -> int | None:
+    """An env var that must be an integer >= 1 when set. Unset or empty is None."""
+    raw = os.getenv(name)
     if raw is None or raw.strip() == "":
         return None
     try:
         value = int(raw)
     except ValueError as exc:
-        raise ValueError(f"MAX_NUM_BATCHED_TOKENS={raw!r} must be an integer.") from exc
+        raise ValueError(f"{name}={raw!r} must be an integer.") from exc
     if value < 1:
-        raise ValueError(f"MAX_NUM_BATCHED_TOKENS={raw!r} must be an integer >= 1.")
+        raise ValueError(f"{name}={raw!r} must be an integer >= 1.")
     return value
 
 
@@ -218,9 +235,18 @@ def _engine_context_len(token_limit: int, lens_token_limit: int) -> int:
 #: constructor with no tap set at all -- see :func:`_vllm_engine_backend`.
 _SAE_RESOLVED_MODES = ("sae", "sae+auto")
 
+#: ``STATIC_POINTS`` value for ``auto`` plus an ``attn`` tap at every softmax-attention layer.
+_AUTO_ATTN_MODE = "auto+attn"
+
+#: The static point that copies q/k/v for ``/activation/attention``. Capture-only: never a write.
+_ATTN_POINT = "attn"
+
 
 def _parse_static_points(raw: str | None) -> Any:
-    """``STATIC_POINTS``: unset, ``auto``, ``sae``, ``sae+auto``, or a JSON list of addresses.
+    """``STATIC_POINTS``: unset, ``auto``, ``auto+attn``, ``sae``, ``sae+auto``, or a JSON list of addresses.
+
+    ``auto+attn`` is ``auto`` plus an ``attn`` read at every softmax-attention layer, so a graph
+    pod with no SAEs also serves attention. See :func:`_auto_attn_static_set`.
 
     ``sae+auto`` is the union of the other two named modes: the SAE hook sites AND the residual
     point at every layer, reads and writes. It exists because those are two different questions and
@@ -238,13 +264,14 @@ def _parse_static_points(raw: str | None) -> Any:
     """
     if raw is None or raw == "":
         return None
-    if raw in ("auto", *_SAE_RESOLVED_MODES):
+    if raw in ("auto", _AUTO_ATTN_MODE, *_SAE_RESOLVED_MODES):
         return raw
     try:
         points = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(
-            f"STATIC_POINTS={raw!r} is not 'auto', 'sae', 'sae+auto', or JSON (e.g. 'auto' or [[\"resid_post\", 7]])."
+            f"STATIC_POINTS={raw!r} is not 'auto', 'auto+attn', 'sae', 'sae+auto', or JSON "
+            "(e.g. 'auto' or [[\"resid_post\", 7]])."
         ) from exc
     if isinstance(points, list) and not points:
         raise ValueError(
@@ -285,6 +312,7 @@ def _with_extra_points(
     readout that works and then refuses every steer at the same layer, and steering on a fitted
     direction at the layer it was read at is a thing this server is asked to do. One layer both
     ways costs two buffers, which is the cheap half of the trade `sae+auto` gets wrong at scale.
+    An ``attn`` site is read only: the engine refuses an ``attn`` write and the pod does not start.
 
     Deduplicated, so naming a site an SAE already covers is free rather than doubled, and appended
     after the resolved set so the startup log reads as "the SAE set, plus what was declared on top".
@@ -297,7 +325,7 @@ def _with_extra_points(
         if str(address) not in read_keys:
             merged_reads.append(address)
             read_keys.add(str(address))
-        if str(address) not in write_keys:
+        if address.name != _ATTN_POINT and str(address) not in write_keys:
             merged_writes.append(address)
             write_keys.add(str(address))
     return merged_reads, merged_writes
@@ -342,6 +370,40 @@ def _with_residual_set(
     return merged_reads, merged_writes
 
 
+def _auto_attn_static_set(hf_model_id: str) -> tuple[list[Address], list[Address]]:
+    """Reads and writes for ``STATIC_POINTS=auto+attn``, resolved from the HF config before load.
+
+    What ``auto`` declares (the block-output point at every layer, read and write), plus an ``attn``
+    read at every softmax-attention layer. Linear-attention layers have no softmax pattern, so they
+    get no tap. Resolved here rather than after load, so the engine is built ``vllm-static`` with
+    the whole set and keeps the graph settings a pod promoted by ``configure_static`` loses.
+
+    Refused at startup when the taps could not serve attention, because the pod would pay for them
+    and still 400 every attention request.
+    """
+    from interp_engine.facts import text_config
+    from interp_engine.vllm_backend import is_linear_attention_layer, read_attn_dims, read_residual_facts
+    from interp_engine.vllm_capture.static import resolve_static_points
+    from transformers import AutoConfig
+
+    dims = read_attn_dims(hf_model_id)
+    if dims["unsupported"]:
+        raise ValueError(
+            f"STATIC_POINTS={_AUTO_ATTN_MODE}: the attention recompute cannot reproduce {hf_model_id}: "
+            f"{'; '.join(dims['unsupported'])}. Use STATIC_POINTS=auto."
+        )
+    if dims.get("kv_latent_width"):
+        raise ValueError(
+            f"STATIC_POINTS={_AUTO_ATTN_MODE}: {hf_model_id} uses latent attention (MLA), which has no "
+            "q/k for an attn tap to copy. Use STATIC_POINTS=auto."
+        )
+    n_layers = int(text_config(AutoConfig.from_pretrained(hf_model_id, trust_remote_code=True)).num_hidden_layers)
+    n_streams = int(read_residual_facts(hf_model_id)["n_residual_streams"] or 1)
+    reads, writes, _ = resolve_static_points("auto", n_layers=n_layers, n_streams=n_streams)
+    reads += [Address(_ATTN_POINT, layer) for layer in range(n_layers) if not is_linear_attention_layer(dims, layer)]
+    return reads, writes
+
+
 def _vllm_engine_backend(*, generation_only: bool, static_points: Any) -> str:
     """Which of interp-engine's three vLLM backends this pod's two flags ask for.
 
@@ -364,6 +426,7 @@ def _vllm_backend_kwargs(
     *,
     backend: str,
     static_points: Any = None,
+    static_writes: list[Address] | None = None,
 ) -> dict[str, Any]:
     """Engine construction kwargs for the vLLM backend, beyond what ``load_model`` derives."""
     extra: dict[str, Any] = {
@@ -388,6 +451,9 @@ def _vllm_backend_kwargs(
     batched_tokens = _vllm_max_num_batched_tokens()
     if batched_tokens is not None:
         extra["max_num_batched_tokens"] = batched_tokens
+    max_num_seqs = _vllm_max_num_seqs()
+    if max_num_seqs is not None:
+        extra["max_num_seqs"] = max_num_seqs
     if backend != "vllm":
         # Both graph-replaying backends want inductor. The engine owns enforce_eager for them --
         # it sets False and refuses True -- so this must not pass it, and vllm-generate needs no
@@ -395,6 +461,8 @@ def _vllm_backend_kwargs(
         extra["compilation_config"] = _graph_compilation_config()
     if backend == "vllm-static":
         kwargs["static_points"] = static_points
+        if static_writes is not None:
+            kwargs["static_writes"] = static_writes
     return kwargs
 
 
@@ -566,6 +634,8 @@ def _describe_requested_static_points(
         return f"{static_mode} (resolved once the SAEs load){extra}"
     if static_mode == "auto":
         return f"auto (the block-output point at every layer, read and write){extra}"
+    if static_mode == _AUTO_ATTN_MODE:
+        return f"{_AUTO_ATTN_MODE} (auto, plus attn at every softmax-attention layer){extra}"
     # Whatever is left is the explicit JSON list, which is already addresses. Reached only after
     # the named modes above: every one of them is a `str`, and a `str` is iterable, so falling
     # through with one renders it a character at a time.
@@ -768,7 +838,7 @@ def scrub_sentry_event(event: "Event", _hint: "Hint") -> "Event":
 # Module scope on purpose. Production starts this server as `uvicorn ...server:app` (see
 # start.py), so any init placed in a `main()` never runs and the server reports nothing. It also
 # has to land above the `include_router` calls below, since the FastAPI integration only wraps
-# handlers registered after it.
+# handlers registered after it. Test runs clear SENTRY_DSN first (see the root conftest.py).
 if args.sentry_dsn:
     logger.info("Initializing Sentry")
     sentry_sdk.init(
@@ -780,6 +850,9 @@ if args.sentry_dsn:
         profile_lifecycle="trace",
         before_send=scrub_sentry_event,
         before_send_transaction=scrub_sentry_event,
+        # Client mistakes and capacity refusals are not bugs. They are answered as 4xx/503 by the
+        # handlers below; this also drops one that is logged with exc_info.
+        ignore_errors=[UserInputError, RequestTooLarge, RequestBusy, SlotTimeout],
     )
     # Which model and SAEs a pod serves is a property of that pod, not a deploy target, so it
     # belongs on a tag. Putting it in `environment` (as this used to) makes every new source set
@@ -1020,6 +1093,9 @@ async def initialize(
             # resolve which one these flags mean. config.backend stays the family name, because
             # what the rest of the server asks is "vLLM or eager".
             load_points = None if static_mode in _SAE_RESOLVED_MODES else static_mode
+            load_writes: list[Address] | None = None
+            if static_mode == _AUTO_ATTN_MODE and not config.generation_only:
+                load_points, load_writes = _auto_attn_static_set(hf_model_id)
             engine_backend = _vllm_engine_backend(generation_only=config.generation_only, static_points=load_points)
             logger.info("Loading model with engine-owned vLLM backend (%s)...", engine_backend)
             # Lightweight construct (tokenizer + config); the vLLM engine (with native
@@ -1029,6 +1105,7 @@ async def initialize(
                 _engine_context_len(config.token_limit, config.lens_token_limit),
                 backend=engine_backend,
                 static_points=load_points,
+                static_writes=load_writes,
             )
             if config.generation_only:
                 logger.warning(
@@ -1453,7 +1530,14 @@ async def request_too_large_handler(request: Request, exc: RequestTooLarge):  # 
     Waiting would never help, so fail immediately with both numbers in the message rather than
     holding the connection for the full lock timeout.
     """
-    logger.error("[BUDGET] rejected an over-large request: %s", exc)
+    logger.warning("[BUDGET] rejected an over-large request: %s", exc)
+    return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@app.exception_handler(UserInputError)
+async def user_input_error_handler(request: Request, exc: UserInputError):  # noqa: ARG001
+    """Bad input from the caller: a 400 that says what to fix, not a server error."""
+    logger.warning("Invalid request: %s", exc)
     return JSONResponse(status_code=400, content={"error": str(exc)})
 
 
@@ -1467,10 +1551,17 @@ async def recoverable_oom_handler(request: Request, exc: RecoverableOutOfMemory)
     return JSONResponse(status_code=503, content={"error": str(exc)})
 
 
+@app.exception_handler(SlotTimeout)
+async def slot_timeout_handler(request: Request, exc: SlotTimeout):  # noqa: ARG001
+    """Waited too long for a slot or for memory: overloaded, so 503 (retryable) not 500."""
+    logger.warning("[LIMITER] %s", exc)
+    return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
 @app.exception_handler(TimeoutError)
 async def timeout_handler(request: Request, exc: TimeoutError):  # noqa: ARG001
-    """Waited too long for a slot or for memory: overloaded, so 503 (retryable) not 500."""
-    logger.error("[LIMITER] %s", exc)
+    """A timeout inside a handler. Retryable, so 503, but unexpected, so it is reported."""
+    logger.error("[TIMEOUT] %s", exc, exc_info=exc)
     return JSONResponse(status_code=503, content={"error": str(exc)})
 
 

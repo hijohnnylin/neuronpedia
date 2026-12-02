@@ -273,6 +273,10 @@ export default function ExplanationsPane({
         if (eventData === '[DONE]') break;
 
         const parsed = JSON.parse(eventData);
+        if ('error' in parsed) {
+          setNlaError(parsed.error || 'NLA server error');
+          break;
+        }
         if ('done' in parsed && parsed.done === false) {
           setNlaPartialText(cleanNlaPartialText(parsed.text || ''));
         } else if ('description' in parsed) {

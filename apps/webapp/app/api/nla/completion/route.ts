@@ -448,6 +448,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         temperature: effectiveTemperature,
         stream: wantsStream,
       }),
+      streaming: wantsStream,
     });
 
     if (!nlaResponse.ok) {

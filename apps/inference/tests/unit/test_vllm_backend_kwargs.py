@@ -23,6 +23,7 @@ from interp_engine import Address
 
 from neuronpedia_inference.server import (
     _DEFAULT_CUDAGRAPH_CAPTURE_SIZES,
+    _auto_attn_static_set,
     _describe_requested_static_points,
     _engine_context_len,
     _format_address_ranges,
@@ -130,6 +131,25 @@ def test_a_non_integer_prefill_chunk_is_refused_rather_than_ignored(monkeypatch)
         _vllm_backend_kwargs(2048, backend="vllm")
 
 
+def test_max_num_seqs_is_left_to_vllm_unless_set(monkeypatch):
+    extra = _vllm_backend_kwargs(2048, backend="vllm-static", static_points="auto")["extra_vllm_kwargs"]
+    assert "max_num_seqs" not in extra
+
+    monkeypatch.setenv("MAX_NUM_SEQS", "32")
+    for kwargs in (
+        _vllm_backend_kwargs(2048, backend="vllm"),
+        _vllm_backend_kwargs(2048, backend="vllm-static", static_points="auto"),
+        _vllm_backend_kwargs(2048, backend="vllm-generate"),
+    ):
+        assert kwargs["extra_vllm_kwargs"]["max_num_seqs"] == 32
+
+
+def test_a_non_positive_max_num_seqs_is_refused(monkeypatch):
+    monkeypatch.setenv("MAX_NUM_SEQS", "0")
+    with pytest.raises(ValueError, match="MAX_NUM_SEQS"):
+        _vllm_backend_kwargs(2048, backend="vllm")
+
+
 def test_parse_static_points_accepts_auto_sae_and_json():
     assert _parse_static_points(None) is None
     assert _parse_static_points("") is None
@@ -230,6 +250,53 @@ def test_the_config_banner_says_a_resolved_mode_is_not_a_set_yet():
         _describe_requested_static_points([["resid_post", 7], "resid_post.8"], [], generation_only=False)
         == "resid_post.7-8"
     )
+
+
+def test_an_extra_attn_point_is_read_only():
+    """The engine refuses an attn write site, and that refusal stops the pod from starting."""
+    reads, writes = _with_extra_points([], [], [Address("attn", 3)])
+    assert [str(a) for a in reads] == ["attn.3"]
+    assert writes == []
+
+
+def test_parse_static_points_accepts_auto_attn():
+    assert _parse_static_points("auto+attn") == "auto+attn"
+    summary = _describe_requested_static_points("auto+attn", [], generation_only=False)
+    assert summary.startswith("auto+attn (")
+
+
+def test_auto_attn_on_a_conventional_trunk_taps_attention_at_every_layer():
+    reads, writes = _auto_attn_static_set("openai-community/gpt2")
+    assert _format_address_ranges(reads) == "attn.0-11 resid_post.0-11"
+    assert _format_address_ranges(writes) == "resid_post.0-11"
+
+
+def test_auto_attn_on_a_hybrid_trunk_skips_the_linear_attention_layers():
+    """Qwen3.6-27B: 48 of 64 layers are linear attention, which has no softmax pattern."""
+    reads, writes = _auto_attn_static_set("Qwen/Qwen3.6-27B")
+    attn_layers = [a.layer for a in reads if a.name == "attn"]
+    assert attn_layers == list(range(3, 64, 4))
+    assert _format_address_ranges(writes) == "resid_post.0-63"
+
+
+def test_auto_attn_refuses_a_model_whose_attention_cannot_be_recomputed(monkeypatch):
+    import interp_engine.vllm_backend as vllm_backend
+
+    real = vllm_backend.read_attn_dims
+    monkeypatch.setattr(
+        vllm_backend,
+        "read_attn_dims",
+        lambda hf_id: {**real(hf_id), "unsupported": ("`attention_multiplier=0.5`",)},
+    )
+    with pytest.raises(ValueError, match="STATIC_POINTS=auto"):
+        _auto_attn_static_set("openai-community/gpt2")
+
+
+def test_auto_attn_writes_reach_the_engine_kwargs():
+    writes = [Address("resid_post", 0)]
+    kwargs = _vllm_backend_kwargs(2048, backend="vllm-static", static_points=[], static_writes=writes)
+    assert kwargs["static_writes"] is writes
+    assert "static_writes" not in _vllm_backend_kwargs(2048, backend="vllm-static", static_points="auto")
 
 
 def test_an_extra_point_the_sae_set_already_covers_costs_nothing_twice():

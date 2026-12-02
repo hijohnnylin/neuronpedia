@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/nextjs';
 import { NextRequest, NextResponse } from 'next/server';
 import { ValidationError } from 'yup';
 import { ZodError } from 'zod';
+import { InferenceServerError } from './utils/inference-error';
 
 /**
  * The API's error contract, applied centrally by the wrappers in `with-user.ts`.
@@ -21,6 +22,8 @@ import { ZodError } from 'zod';
  */
 
 const SERVER_FAULT_MESSAGE = 'Something went wrong on our end. The error has been reported.';
+
+const INFERENCE_CALLER_STATUSES = new Set([400, 429, 503]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -55,6 +58,11 @@ function classify(error: unknown): { status: number; message: string } {
   // input rather than our internals, and they are the most useful thing we can say.
   if (error instanceof ValidationError || error instanceof ZodError) {
     return { status: 400, message: error.message };
+  }
+  // Inference writes these messages for the caller: bad input (400) and capacity (429, 503).
+  // Any other status from it, e.g. a 422 for a request we built wrong, is our fault.
+  if (error instanceof InferenceServerError && INFERENCE_CALLER_STATUSES.has(error.status)) {
+    return { status: error.status, message: error.message };
   }
   // Everything unclassified — including every prisma error — is our fault and stays opaque.
   return { status: 500, message: SERVER_FAULT_MESSAGE };

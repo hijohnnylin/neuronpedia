@@ -4,6 +4,7 @@ import InferenceSearcher from '@/components/inference-searcher/inference-searche
 import InferenceActivationAllProvider from '@/components/provider/inference-activation-all-provider';
 import { Button } from '@/components/shadcn/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/shadcn/card';
+import { parseJsonArrayParam, parseJsonStringArrayParam } from '@/lib/utils/json-query-param';
 import { getFirstSourceSetForModel } from '@/lib/utils/source';
 import { ModelWithPartialRelations } from '@/prisma/generated/zod';
 import { Visibility } from '@prisma/client';
@@ -46,10 +47,10 @@ export default function SearchInferenceModelPane({
             <InferenceActivationAllProvider>
               <InferenceSearcher
                 q={searchParams?.q}
-                initialSelectedLayers={searchParams?.selectedLayers ? JSON.parse(searchParams?.selectedLayers) : []}
+                initialSelectedLayers={parseJsonStringArrayParam(searchParams?.selectedLayers)}
                 showModels={false}
                 initialModelId={model.id}
-                initialSortIndexes={searchParams?.sortIndexes ? JSON.parse(searchParams.sortIndexes) : []}
+                initialSortIndexes={parseJsonArrayParam<number>(searchParams?.sortIndexes)}
                 initialSourceSet={
                   searchParams?.sourceSet || getFirstSourceSetForModel(model, Visibility.PUBLIC, true, false)?.name
                 }

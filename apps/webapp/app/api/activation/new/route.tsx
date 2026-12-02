@@ -132,6 +132,8 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   if (!neuron.modelId || (!neuron.layer && !neuron.source) || !neuron.index) {
     throw new Error('Invalid feature.');
   }
+  // API callers send the index as a number, but the database and inference take a string.
+  neuron.index = String(neuron.index);
   if (!body.customText) {
     throw new Error('Missing custom text.');
   }

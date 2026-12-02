@@ -15,10 +15,12 @@ from interp_engine import (
     SamplingSettings,
     SteeringOp,
     SteeringSpec,
+    VLLMModel,
 )
 from interp_engine import steer as engine_steer
 
 from neuronpedia_inference.config import Config
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     assert_steer_layers_declared,
@@ -79,7 +81,7 @@ def resolve_max_new_tokens(prompt_len: int, requested: int) -> tuple[int, JSONRe
     clamped = config.clamp_completion_tokens(prompt_len, requested)
     if clamped > 0:
         return clamped, None
-    logger.error(
+    logger.warning(
         "No room to generate: %s prompt tokens against a %s-token budget",
         prompt_len,
         config.max_tokens,
@@ -114,7 +116,7 @@ async def completion(request: SteerCompletionRequest, http_request: Request):
 
     # Ensure exactly one of features or vector is provided
     if (request.features is not None) == (request.vectors is not None):
-        logger.error("Invalid request data: exactly one of features or vectors must be provided")
+        logger.warning("Invalid request data: exactly one of features or vectors must be provided")
         return JSONResponse(
             content={"error": "Invalid request data: exactly one of features or vectors must be provided"},
             status_code=400,
@@ -136,6 +138,9 @@ async def completion(request: SteerCompletionRequest, http_request: Request):
         return too_long
 
     if request.features is not None:
+        unknown_source = reject_if_unknown_source(*(f.source for f in request.features))
+        if unknown_source is not None:
+            return unknown_source
         try:
             features = process_features_vectorized(request.features)
             refuse_split_neuron_steer(features, steer_method)
@@ -153,6 +158,11 @@ async def completion(request: SteerCompletionRequest, http_request: Request):
             content={"error": "No features or vectors provided"},
             status_code=400,
         )
+
+    if NPSteerType.STEERED in request.types:
+        unsteerable = reject_unsteerable_targets(model, features)
+        if unsteerable is not None:
+            return unsteerable
 
     # Asked here because the spec that writes is built inside the generator, where a refusal is a
     # 500 mid-stream rather than a status this can return.
@@ -263,6 +273,56 @@ def steer_target(hook_name: str) -> Address:
 def _hook_of(feature: NPSteerFeature | NPSteerVector) -> str:
     sae_manager = SAEManager.get_instance()
     return sae_manager.get_sae_hook(feature.source) if isinstance(feature, NPSteerFeature) else feature.hook
+
+
+def reject_unsteerable_targets(
+    model: object, features: Sequence[NPSteerFeature | NPSteerVector]
+) -> JSONResponse | None:
+    """Return a 400 when a feature or vector writes where this backend cannot steer, or a vector has
+    the wrong length, otherwise ``None``.
+
+    The engine refuses these too, but from inside the generator, where a refusal is a 500.
+    """
+    if not features:
+        return JSONResponse(
+            content={"error": "A steered generation needs at least one feature or vector to steer with"},
+            status_code=400,
+        )
+    for feature in features:
+        hook_name = _hook_of(feature)
+        what = f"{feature.source}/{feature.index}" if isinstance(feature, NPSteerFeature) else hook_name
+        try:
+            point = SteeringSpec.at(steer_target(hook_name)).point
+        except ValueError as exc:
+            logger.warning("Cannot steer %s: %s", what, exc)
+            return JSONResponse(content={"error": f"Cannot steer {what}: {exc}"}, status_code=400)
+        if isinstance(model, VLLMModel):
+            from interp_engine.vllm_capture import STEERABLE_POINTS
+
+            if point not in STEERABLE_POINTS:
+                message = (
+                    f"Cannot steer {what}: it writes {point!r} (hook {hook_name!r}), "
+                    f"which the vLLM backend cannot steer. Steerable points: {sorted(STEERABLE_POINTS)}."
+                )
+                logger.warning(message)
+                return JSONResponse(content={"error": message}, status_code=400)
+        if isinstance(feature, NPSteerVector):
+            width = _steer_width(model, point)
+            if len(feature.steering_vector) != width:
+                message = (
+                    f"Cannot steer {what}: the vector has {len(feature.steering_vector)} values, "
+                    f"but {point!r} on this model takes {width}."
+                )
+                logger.warning(message)
+                return JSONResponse(content={"error": message}, status_code=400)
+    return None
+
+
+def _steer_width(model: Any, point: str) -> int:
+    """The vector length a steer at ``point`` takes: the per-head attention output for ``z``, else d_model."""
+    if point == "z":
+        return int(model.n_heads) * int(model.head_dim)
+    return int(model.d_model)
 
 
 def steer_write_targets(features: Sequence[NPSteerFeature | NPSteerVector]) -> dict[str, list[int]]:

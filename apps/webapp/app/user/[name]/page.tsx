@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/shadcn/tabs';
 import { getBookmarksByUserWithExplanations } from '@/lib/db/bookmark';
 import { getUserByNameForPublicProfile, makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
+import { Prisma } from '@prisma/client';
 import { Bot } from 'lucide-react';
 import { notFound } from 'next/navigation';
 
@@ -17,7 +18,13 @@ export default async function Page(props: { params: Promise<{ name: string }> })
     bookmarks = await getBookmarksByUserWithExplanations(authedUser);
   }
 
-  const user = await getUserByNameForPublicProfile(params.name);
+  // The lookup throws Prisma's NotFoundError for an unknown name.
+  const user = await getUserByNameForPublicProfile(params.name).catch((error: unknown) => {
+    if (error instanceof Prisma.NotFoundError) {
+      return null;
+    }
+    throw error;
+  });
   if (!user) {
     notFound();
   }

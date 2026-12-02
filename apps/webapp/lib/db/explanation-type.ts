@@ -56,7 +56,10 @@ export const getExplanationScoreType = async (name: string) => {
     where: {
       name,
     },
-  })) as ExplanationScoreTypeWithPartialRelations;
+  })) as ExplanationScoreTypeWithPartialRelations | null;
+  if (!type) {
+    return null;
+  }
   const scores = await prisma.explanationScore.findMany({
     where: { explanationScoreTypeName: name },
     take: 20,

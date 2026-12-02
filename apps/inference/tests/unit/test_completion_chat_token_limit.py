@@ -73,6 +73,7 @@ class StubModel:
     def __init__(self):
         self.tokenizer = StubTokenizer()
         self.tok = Tokenize(self.tokenizer, device="cpu")
+        self.d_model = 8  # the length of the request's steering vector
 
     def sampling_settings(self, **knobs):
         return resolve_sampling(None, **knobs)

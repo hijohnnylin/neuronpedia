@@ -60,6 +60,10 @@ dependencies = [
   # 1.13.1: vllm-static steers decode rows again (they were dropped inside FULL CUDA graphs),
   # and hooked capture and steering work on vLLM's Transformers backend (e.g. OLMo-2).
   # 1.13.2: vllm-static DeepSeek-V4 starts again (1.13.1 failed its decode graph capture).
+  # 1.14.0: a hybrid model starts with no MAX_NUM_SEQS: the engine lowers max_num_seqs to fit.
+  # 1.14.1: a tool call is tokenized as a turn's content, not its header.
+  # 1.14.2: value and k_norm are KV-head wide.
+  # 1.14.3: a steer at a tensor-parallel-sharded point is cut to each rank's slice.
   "interp-engine[vllm,quant]==1.14.3",
 ]
 

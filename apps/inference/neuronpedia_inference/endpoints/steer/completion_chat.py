@@ -15,15 +15,18 @@ from interp_engine import (
     compose_assistant_turns,
     strip_wire_reasoning,
 )
+from jinja2.exceptions import TemplateError
 
 from neuronpedia_inference.config import Config
 from neuronpedia_inference.endpoints.steer.completion import (
     _generate_text,
     check_steer_vector_widths,
     features_to_steering_specs,
+    reject_unsteerable_targets,
     resolve_max_new_tokens,
     steer_write_targets,
 )
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     assert_capture_layers_declared,
@@ -217,7 +220,7 @@ async def completion_chat(request: SteerCompletionChatRequest, http_request: Req
     # neither, and demanding a placeholder would make the caller fake a steer to measure one.
     wants_steering = NPSteerType.STEERED in request.types
     if wants_steering and (request.features is not None) == (request.vectors is not None):
-        logger.error("Invalid request data: exactly one of features or vectors must be provided")
+        logger.warning("Invalid request data: exactly one of features or vectors must be provided")
         return JSONResponse(
             content={"error": "Invalid request data: exactly one of features or vectors must be provided"},
             status_code=400,
@@ -262,12 +265,19 @@ async def completion_chat(request: SteerCompletionChatRequest, http_request: Req
     # a pin that collides with a named parameter (`continue_final_message`) reads as a str-for-bool
     # type error at every call site rather than at the one asset that would do it.
     template_kwargs: dict[str, Any] = dict(render.template_kwargs)
-    rendered_prompt = tok.apply_chat_template(
-        promptChatFormatted,
-        tokenize=False,
-        add_generation_prompt=True,
-        **template_kwargs,
-    )
+    try:
+        rendered_prompt = tok.apply_chat_template(
+            promptChatFormatted,
+            tokenize=False,
+            add_generation_prompt=True,
+            **template_kwargs,
+        )
+    except TemplateError as exc:
+        # The template itself rejects the messages, for example roles that do not alternate.
+        logger.warning("Chat template rejected the messages: %s", exc)
+        return JSONResponse(
+            content={"error": f"This model's chat template rejected the messages: {exc}"}, status_code=400
+        )
     promptTokenized = model.tokenizer(rendered_prompt, add_special_tokens=False)["input_ids"]
     # Normalize any nested [[...]] shape to 1D.
     if promptTokenized and isinstance(promptTokenized[0], list):
@@ -280,6 +290,9 @@ async def completion_chat(request: SteerCompletionChatRequest, http_request: Req
         return too_long
 
     if request.features is not None:
+        unknown_source = reject_if_unknown_source(*(f.source for f in request.features))
+        if unknown_source is not None:
+            return unknown_source
         try:
             features = process_features_vectorized(request.features)
             refuse_split_neuron_steer(features, steer_method)
@@ -299,6 +312,11 @@ async def completion_chat(request: SteerCompletionChatRequest, http_request: Req
             content={"error": "No features or vectors provided"},
             status_code=400,
         )
+
+    if wants_steering:
+        unsteerable = reject_unsteerable_targets(model, features)
+        if unsteerable is not None:
+            return unsteerable
 
     # The write-side twin of the vector-layer check above, and asked for the same reason: the spec
     # that writes is built inside the SSE generator, so a refusal there is a 500 mid-stream. A

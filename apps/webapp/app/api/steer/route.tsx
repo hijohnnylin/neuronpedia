@@ -91,30 +91,10 @@ async function* generateResponse(
   features: SteerFeature[],
   user: AuthenticatedUser | null,
   hasVector: boolean,
+  /** Upstream streams, already started by the caller so a refusal can still set a status code. */
+  steerCompletionResults: ReadableStream<any>[],
 ): AsyncGenerator<SteerResult> {
   // NOW: always return the SteerResult modified to what we have so far
-
-  // Kick off every steer type at once so default and steered generate simultaneously,
-  // rather than the second one waiting for the first to finish streaming.
-  const steerCompletionResults = (await Promise.all(
-    steerTypesToRun.map((steerType) =>
-      steerCompletion(
-        body.modelId,
-        [steerType],
-        body.prompt,
-        body.strength_multiplier,
-        body.n_tokens,
-        body.temperature,
-        body.presence_penalty,
-        body.seed,
-        features,
-        hasVector,
-        user,
-        body.steer_method,
-        true,
-      ),
-    ),
-  )) as ReadableStream<any>[];
 
   const streamProcessors = steerCompletionResults.map((steerCompletionResult, index) => ({
     steerType: steerTypesToRun[index],
@@ -533,6 +513,28 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     }
 
     if (body.stream) {
+      // Start upstream before returning. An error thrown after the response starts can no
+      // longer set a status code, and Next.js reports it as "failed to pipe response".
+      // Every steer type starts at once so default and steered generate side by side.
+      const upstreamStreams = (await Promise.all(
+        steerTypesToRun.map((steerType) =>
+          steerCompletion(
+            body.modelId,
+            [steerType],
+            body.prompt,
+            body.strength_multiplier,
+            body.n_tokens,
+            body.temperature,
+            body.presence_penalty,
+            body.seed,
+            featuresWithVectors,
+            hasVector,
+            request.user,
+            body.steer_method,
+            true,
+          ),
+        ),
+      )) as ReadableStream<any>[];
       const generator = generateResponse(
         body,
         toReturnResult,
@@ -540,6 +542,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         featuresWithVectors,
         request.user,
         hasVector,
+        upstreamStreams,
       );
       const stream = createStream(generator);
       return new NextResponse(stream, {

@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from interp_engine import special_token_positions
 
 from neuronpedia_inference.config import Config
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import BackendUnsupported, capture_cache_async
 from neuronpedia_inference.inference_utils.neuron_act_range import NeuronActRangeError, top_rare_neurons
 from neuronpedia_inference.inference_utils.token_limit import reject_if_over_token_limit
@@ -88,10 +89,11 @@ async def activation_topk_by_token(
     ignore_bos = request.ignore_bos
 
     # Resolve + validate the source up front (matches /activation/single): this populates
-    # the SAE's metadata so get_sae_hook/get_sae_type below return real values, and raises
-    # an informative AssertionError ("Found 0 entries when searching for <model>/<source>")
-    # for an unknown source instead of later crashing on a None hook name.
-    sae_manager.ensure_source(source)
+    # the SAE's metadata so get_sae_hook/get_sae_type below return real values, and answers
+    # an unknown source with a 400 instead of later crashing on a None hook name.
+    unknown_source = reject_if_unknown_source(source)
+    if unknown_source is not None:
+        return unknown_source
 
     prepend_bos = False
 

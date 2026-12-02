@@ -43,6 +43,9 @@ export default function CosSimPane({ currentNeuron }: { currentNeuron: NeuronWit
         .then((response) => response.json())
         .then((featuresResponse: NeuronWithPartialRelations[]) => {
           setTopkCosSimFeatures(featuresResponse);
+        })
+        .catch((error) => {
+          console.error('Error fetching cosine similarity features:', error);
         });
     }
     if (currentNeuron && currentNeuron.layer) {

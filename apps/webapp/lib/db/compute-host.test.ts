@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { findMany, userCanAccessModelAndSourceSet, envState } = vi.hoisted(() => ({
   findMany: vi.fn(),
   userCanAccessModelAndSourceSet: vi.fn(),
-  envState: { useLocalhostInference: false },
+  envState: { useLocalhostInference: false, useLocalhostGraph: false, useLocalhostNla: false },
 }));
 
 vi.mock('@/lib/db', () => ({ prisma: { computeHost: { findMany } } }));
@@ -23,9 +23,18 @@ vi.mock('../env', () => ({
   get USE_LOCALHOST_INFERENCE() {
     return envState.useLocalhostInference;
   },
+  LOCALHOST_GRAPH_HOST: 'https://local-graph',
+  get USE_LOCALHOST_GRAPH() {
+    return envState.useLocalhostGraph;
+  },
+  LOCALHOST_NLA_HOST: 'https://local-nla',
+  get USE_LOCALHOST_NLA() {
+    return envState.useLocalhostNla;
+  },
 }));
 
-import { computeFetch, resolveHosts } from './compute-host';
+import { ApiError, toErrorResponse } from '../api-error';
+import { NoComputeHostError, computeFetch, resolveHost, resolveHosts } from './compute-host';
 
 const host = (hostUrl: string) => ({ hostUrl });
 
@@ -41,6 +50,8 @@ beforeEach(() => {
   findMany.mockReset();
   userCanAccessModelAndSourceSet.mockReset().mockResolvedValue(true);
   envState.useLocalhostInference = false;
+  envState.useLocalhostGraph = false;
+  envState.useLocalhostNla = false;
 });
 
 describe('resolveHosts', () => {
@@ -53,6 +64,23 @@ describe('resolveHosts', () => {
     ]);
     expect(findMany).not.toHaveBeenCalled();
     expect(await resolveHosts({ service: ComputeService.GRAPH, modelId: freshModel() })).toEqual([
+      'https://registered',
+    ]);
+  });
+
+  it('sends graph and NLA to their localhost hosts when their flags are on', async () => {
+    envState.useLocalhostGraph = true;
+    envState.useLocalhostNla = true;
+    findMany.mockResolvedValue([host('https://registered')]);
+
+    expect(await resolveHosts({ service: ComputeService.GRAPH, modelId: freshModel() })).toEqual([
+      'https://local-graph',
+    ]);
+    expect(await resolveHosts({ service: ComputeService.NLA, modelId: freshModel(), nlaSourceId: 'nla-a' })).toEqual([
+      'https://local-nla',
+    ]);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(await resolveHosts({ service: ComputeService.INFERENCE, modelId: freshModel() })).toEqual([
       'https://registered',
     ]);
   });
@@ -122,19 +150,52 @@ describe('resolveHosts', () => {
     });
   });
 
-  it('falls back to model-wide inference hosts when a source has none of its own', async () => {
-    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([host('https://wildcard')]);
+  it('matches an inference host on the exact source, not on the model alone', async () => {
+    findMany.mockResolvedValue([]);
+    const modelId = freshModel();
+    await resolveHosts({ service: ComputeService.INFERENCE, modelId, sourceId: '20-gemmascope-res-16k' });
+
+    expect(findMany.mock.calls[0][0].where).toMatchObject({
+      service: ComputeService.INFERENCE,
+      modelId,
+      sources: { some: { sourceId: '20-gemmascope-res-16k', sourceModelId: modelId } },
+    });
+  });
+
+  it('does not fall back to a host with no source links when nothing serves the source', async () => {
+    // A host linked to no sources runs the model without SAEs. Sending it an SAE
+    // request fails inside the pod ("Found 0 entries", "Invalid source set").
+    findMany.mockResolvedValue([]);
 
     const hosts = await resolveHosts({
       service: ComputeService.INFERENCE,
       modelId: freshModel(),
-      sourceId: '6-res-jb',
+      sourceId: '20-gemmascope-res-16k',
     });
 
-    expect(hosts).toEqual(['https://wildcard']);
-    // The fallback asks only for hosts with no source links, which is what marks
-    // a host as serving anything the model can do.
-    expect(findMany.mock.calls[1][0].where.sources).toEqual({ none: {} });
+    expect(hosts).toEqual([]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fall back for a source set either', async () => {
+    findMany.mockResolvedValue([]);
+
+    const hosts = await resolveHosts({
+      service: ComputeService.INFERENCE,
+      modelId: freshModel(),
+      sourceSetName: 'gemmascope-res-16k',
+    });
+
+    expect(hosts).toEqual([]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('still offers any host for the model when no source is named', async () => {
+    findMany.mockResolvedValue([host('https://lens-only')]);
+    const modelId = freshModel();
+
+    expect(await resolveHosts({ service: ComputeService.INFERENCE, modelId })).toEqual(['https://lens-only']);
+    expect(findMany.mock.calls[0][0].where).toEqual({ service: ComputeService.INFERENCE, modelId });
   });
 
   it('does not fall back for graph, where an unlinked host is a misconfiguration', async () => {
@@ -171,6 +232,27 @@ describe('resolveHosts', () => {
     await resolveHosts({ service: ComputeService.INFERENCE, modelId });
 
     expect(findMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('resolveHost with no matching host', () => {
+  it('throws a 404 ApiError naming the model and source, which is not reported as a server fault', async () => {
+    findMany.mockResolvedValue([]);
+    const modelId = freshModel();
+
+    const error = await resolveHost({
+      service: ComputeService.INFERENCE,
+      modelId,
+      sourceId: '20-gemmascope-res-16k',
+    }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(NoComputeHostError);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.message).toContain(`model "${modelId}" source "20-gemmascope-res-16k"`);
+
+    const response = toErrorResponse(error);
+    expect(response.status).toBe(404);
+    expect((await response.json()).message).toBe(error.message);
   });
 });
 
@@ -239,6 +321,69 @@ describe('computeFetch', () => {
 
     const res = await computeFetch({ service: ComputeService.INFERENCE, modelId: freshModel() }, '/v1/x', {
       timeoutMs: 20,
+    });
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps a streamed attempt only until its headers arrive', async () => {
+    findMany.mockResolvedValue([host('https://a')]);
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        signal = init.signal ?? undefined;
+        return ok();
+      }),
+    );
+
+    await computeFetch({ service: ComputeService.NLA, modelId: freshModel() }, '/explain', {
+      timeoutMs: 20,
+      streaming: true,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it('still caps the body of an attempt that is not streamed', async () => {
+    findMany.mockResolvedValue([host('https://a')]);
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        signal = init.signal ?? undefined;
+        return ok();
+      }),
+    );
+
+    await computeFetch({ service: ComputeService.NLA, modelId: freshModel() }, '/explain', { timeoutMs: 20 });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('fails over from a streamed attempt whose headers never arrive', async () => {
+    findMany.mockResolvedValue([host('https://a'), host('https://b')]);
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject((init.signal as AbortSignal).reason));
+          }),
+      )
+      .mockResolvedValueOnce(ok());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await computeFetch({ service: ComputeService.NLA, modelId: freshModel() }, '/explain', {
+      timeoutMs: 20,
+      streaming: true,
     });
 
     expect(res.status).toBe(200);

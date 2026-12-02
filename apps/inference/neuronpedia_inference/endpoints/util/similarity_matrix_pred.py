@@ -42,7 +42,7 @@ async def similarity_matrix(request: SimilarityMatrixRequest):
 
     # if the sae architecture is not temporal, throw error
     if sae.cfg.architecture() != "temporal":
-        logger.error("SAE architecture is not temporal")
+        logger.warning("SAE architecture is not temporal")
         return JSONResponse(
             content={"error": "SAE architecture is not temporal"},
             status_code=400,

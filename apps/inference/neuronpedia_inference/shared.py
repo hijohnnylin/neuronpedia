@@ -26,6 +26,23 @@ class RequestBusy(Exception):
     """Raised when ``fail_if_busy`` is set and no slot, or no memory, is free right now."""
 
 
+class UserInputError(Exception):
+    """The caller's request is invalid, and the message says how to fix it.
+
+    Answered as a 400 with the message as the error. It is a client mistake, not a server fault,
+    so it is logged as a warning and never reported to Sentry. Raise it instead of ``ValueError``
+    for bad input: a handler's catch-all ``except Exception`` turns a ``ValueError`` into a 500.
+    """
+
+
+class SlotTimeout(TimeoutError):
+    """No request slot or memory came free in time: the server is at capacity.
+
+    Answered as a retryable 503. It is a capacity signal, so it is logged as a warning and not
+    reported to Sentry. A ``TimeoutError`` from inside a handler is a different thing and stays one.
+    """
+
+
 class RequestTooLarge(Exception):
     """Raised when one request's estimated working set exceeds the ENTIRE budget.
 
@@ -344,6 +361,7 @@ def with_request_lock(exclusive: bool = True, cost=None):  # type: ignore[no-unt
         @wraps(func)
         async def wrapper(*args, **kwargs):  # type: ignore
             fail_if_busy = _wants_fail_fast(args, kwargs)
+            admitted = False
             try:
                 async with (
                     limiter.slot(exclusive=exclusive, fail_if_busy=fail_if_busy),
@@ -354,10 +372,13 @@ def with_request_lock(exclusive: bool = True, cost=None):  # type: ignore[no-unt
                     ),
                     budget.reserve(_estimate_cost(cost, args, kwargs), fail_if_busy=fail_if_busy),
                 ):
+                    admitted = True
                     return await func(*args, **kwargs)
             except TimeoutError as exc:
-                logger.error("[LIMITER] Timeout waiting for a request slot")
-                raise TimeoutError("Request timed out waiting for a slot") from exc
+                if admitted:
+                    raise
+                logger.warning("[LIMITER] Timeout waiting for a request slot")
+                raise SlotTimeout("Request timed out waiting for a slot") from exc
             except Exception as exc:
                 # Only for an OOM that escaped the handler; everything else propagates
                 # untouched, including the fatal CUDA states resilience.py restarts on.

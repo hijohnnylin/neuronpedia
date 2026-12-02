@@ -33,6 +33,7 @@ from interp_engine.steer_specs import (
     SteeringSpec,
     SwapSpec,
 )
+from jinja2.exceptions import TemplateError
 from pydantic import BaseModel
 
 from neuronpedia_inference.config import Config
@@ -55,6 +56,7 @@ from neuronpedia_inference.endpoints.lens.residual_spec import (
 )
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
+    assert_capture_layers_declared,
     assert_residual_available,
     assert_steering_available,
     backend_name,
@@ -534,7 +536,7 @@ def build_token_ids(model, request: LensPromptRequest) -> list[int]:
     """
     tokenizer = model.tokenizer
     if tokenizer is None:
-        raise ValueError("Tokenizer is not initialized")
+        raise RuntimeError("Tokenizer is not initialized")
 
     if request.chat is not None:
         tok = model.tok
@@ -577,8 +579,9 @@ def compute_prompt_spans(model, request: LensPromptRequest, prompt_token_ids: li
             continue_final_message=is_prefill,
             **kwargs,
         )
-    except Exception:  # noqa: BLE001 - template rendering is tokenizer-dependent
-        logger.exception("Failed to compute lens prompt spans")
+    except Exception as e:  # noqa: BLE001 - template rendering is tokenizer-dependent
+        # Some templates refuse valid input, e.g. Qwen3 with no user turn. The tokens show plainly.
+        logger.warning("Failed to compute lens prompt spans: %s: %s", type(e).__name__, e)
         return [], False
     # Only trust the spans if they align exactly with the tokenized prompt.
     if [int(s.token_id) for s in spans] != [int(t) for t in prompt_token_ids]:
@@ -764,9 +767,12 @@ async def _build_steer_deltas(
     """
     tokenizer = model.tokenizer
     if tokenizer is None:
-        raise ValueError("Tokenizer is not initialized")
+        raise RuntimeError("Tokenizer is not initialized")
     index = _decoded_string_to_ids(tokenizer)
     resolved = [(_resolve_steer_token_id(index, spec.token), spec.type) for spec in steer_tokens]
+    # No layers means no steering. The engine refuses to transport an empty layer list.
+    if not steer_layers:
+        return {}
     w_by_id = await _unembed_vectors_by_id(model, [tid for tid, _ in resolved])
     if not w_by_id:
         return {}
@@ -1379,6 +1385,11 @@ async def lens_prompt(request: LensPromptRequest, http_request: Request):
             request.num_completion_tokens = 0
         else:
             token_ids = build_token_ids(model, request)
+    except (ValueError, TemplateError) as exc:
+        # The chat template refused this conversation (bad roles, tags in `content`, a prefill it
+        # cannot continue). That is the caller's input, so it is a 400 and not an error event.
+        logger.warning("Lens request refused: the prompt cannot be rendered: %s", exc)
+        return JSONResponse(content={"error": str(exc)}, status_code=400)
     except Exception as exc:  # noqa: BLE001
         logger.exception("Failed to tokenize lens request")
         return JSONResponse(content={"error": str(exc)}, status_code=400)
@@ -1435,6 +1446,18 @@ async def lens_prompt(request: LensPromptRequest, http_request: Request):
         # put it there. Nothing about the server or the request is wrong.
         return JSONResponse(content={"error": str(exc)}, status_code=400)
 
+    # A pod with CUDA graphs reads only the layers it declared. Asked here so the answer is a 400
+    # before the stream opens, not an engine error inside it.
+    try:
+        assert_capture_layers_declared(
+            model,
+            sorted({layer for layers in layers_by_type.values() for layer in layers}),
+            "The lens read-out",
+            point=residual_spec.point_name(model.residual_basis.n_streams),
+        )
+    except BackendUnsupported as exc:
+        return JSONResponse(content={"error": str(exc)}, status_code=400)
+
     # ---- steering / swap: resolve readouts -> per-layer injection directions ----
     # SWAP replaces the source readout (steer_tokens[0]) with `swap_token`; it
     # needs the source directions too, so it reuses the steer-delta builder.
@@ -1443,6 +1466,12 @@ async def lens_prompt(request: LensPromptRequest, http_request: Request):
     steer_deltas: dict[int, torch.Tensor] = {}
     swap_deltas: dict[int, torch.Tensor] = {}
     if steer_active or swap_active:
+        # Checked before the stream opens: the engine refuses a bad layer only inside it.
+        bad_layers = [layer for layer in request.steer_layers if not 0 <= layer < n_layers]
+        if bad_layers:
+            message = f"steerLayers {bad_layers} are out of range: this model has layers 0 to {n_layers - 1}."
+            logger.warning("Lens request refused: %s", message)
+            return JSONResponse(content={"error": message}, status_code=400)
         # An intervention writes into the forward, which a graph-replay pod cannot do without a
         # static write site -- and would not report, since a hook that never fires returns fluent,
         # unsteered text. Asked here rather than at registration so the answer is a 400 before the

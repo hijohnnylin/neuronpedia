@@ -1,5 +1,6 @@
 import SearchExplanationsPane from '@/components/panes/search-explanations-pane';
 import { SearchExplanationsType } from '@/lib/utils/general';
+import { parseJsonStringArrayParam } from '@/lib/utils/json-query-param';
 import { getSourceSetNameFromSource } from '@/lib/utils/source';
 
 export default async function Page(props: {
@@ -24,7 +25,7 @@ export default async function Page(props: {
     selectedTab = SearchExplanationsType.BY_ALL;
   }
 
-  const selectedLayers = searchParams.sources ? JSON.parse(searchParams.sources) : [];
+  const selectedLayers = parseJsonStringArrayParam(searchParams.sources);
   let sourceSet: string | undefined;
   if (selectedLayers.length > 0) {
     sourceSet = getSourceSetNameFromSource(selectedLayers[0]);

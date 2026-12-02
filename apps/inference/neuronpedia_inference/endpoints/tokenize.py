@@ -9,9 +9,9 @@ token index the caller works with.
 import logging
 
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
 
 from neuronpedia_inference.config import Config
+from neuronpedia_inference.inference_utils.token_limit import reject_if_over_token_limit
 from neuronpedia_inference.schemas import (
     TokenizeRequest,
     TokenizeResponse,
@@ -37,12 +37,8 @@ async def tokenize(request: TokenizeRequest):
 
     token_ids = model.to_tokens(request.text, prepend_bos=prepend_bos, truncate=False)[0]
 
-    if len(token_ids) > token_limit:
-        logger.error("Text too long: %s tokens, max is %s", len(token_ids), token_limit)
-        return JSONResponse(
-            content={"error": f"Text too long: {len(token_ids)} tokens, max is {token_limit}"},
-            status_code=400,
-        )
+    if (too_long := reject_if_over_token_limit(len(token_ids), token_limit)) is not None:
+        return too_long
 
     return TokenizeResponse(
         tokens=token_ids.tolist(),

@@ -23,6 +23,7 @@ import json
 import math
 import re
 import threading
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -145,6 +146,9 @@ class NLAConfig:
     injection_scale: float
 
 
+_DOWNLOAD_ATTEMPTS = 3
+
+
 def resolve_checkpoint_path(model_path: str) -> str:
     """Return a local path — downloads from HF Hub if needed.
 
@@ -160,10 +164,16 @@ def resolve_checkpoint_path(model_path: str) -> str:
     # the HF-format `*.safetensors` weights we actually load, but ~17.6 GB each
     # (e.g. 8 × 17.6 GB = ~140 GB extra for a Llama-3.x-70B repo).
     print(f"[NLA] Downloading {model_path} from HuggingFace Hub...")
-    local_path = snapshot_download(
-        model_path,
-        ignore_patterns=["original/*", "consolidated.*"],
-    )
+    # The xet backend raises RuntimeError on a dropped connection. A retry resumes from the cache.
+    for attempt in range(1, _DOWNLOAD_ATTEMPTS):
+        try:
+            local_path = snapshot_download(model_path, ignore_patterns=["original/*", "consolidated.*"])
+            _sanitize_tokenizer_config(local_path)
+            return local_path
+        except (RuntimeError, OSError) as e:
+            print(f"[NLA] Download of {model_path} failed ({e}); retry {attempt}/{_DOWNLOAD_ATTEMPTS - 1}")
+            time.sleep(5 * attempt)
+    local_path = snapshot_download(model_path, ignore_patterns=["original/*", "consolidated.*"])
     _sanitize_tokenizer_config(local_path)
     return local_path
 

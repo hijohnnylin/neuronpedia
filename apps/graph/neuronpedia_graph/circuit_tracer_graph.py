@@ -7,7 +7,7 @@ graph production generated from the same prompt and parameters (``tests/test_gra
 """
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 import torch
 from circuit_tracer import attribute
@@ -33,7 +33,7 @@ def build_circuit_tracer_graph(
     node_threshold: float,
     edge_threshold: float,
     device: torch.device,
-    offload: str | None = None,
+    offload: Literal["cpu", "disk"] | None = None,
     update_interval: int = 1000,
 ) -> tuple[Any, float]:
     """Attribute ``prompt`` on ``model`` and return the output model and the attribution time in ms.

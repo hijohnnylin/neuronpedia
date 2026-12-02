@@ -288,8 +288,8 @@ async function* generateResponse(
   user: AuthenticatedUser | null,
   hasVector: boolean,
   supersededRows?: Partial<Record<SteerOutputType, { outputText: string; capMonitorOutput: string | null }>>,
-  /** Readout axes, sent with the request: inference resolves none by name. */
-  reads: NPVectorRead[] = [],
+  /** Unused: the caller sent the readout axes when it started the upstream streams. */
+  _reads: NPVectorRead[] = [],
   measuredWith?: AxisProvenance,
   /**
    * Readouts already on `toReturnResult` from a cache hit on the other steer type.
@@ -301,27 +301,10 @@ async function* generateResponse(
   cachedReadouts: SteerVectorReadout[] = [],
   /** The rows behind `reads`, for the labels inference does not send back. */
   definitions: PersonaAxisDefinition[] = [],
+  /** Upstream streams, already started by the caller so a refusal can still set a status code. */
+  steerCompletionChatResults: ReadableStream<any>[] = [],
 ): AsyncGenerator<SteerResultChat> {
   console.log('steerTypesToRun', steerTypesToRun);
-  const steerCompletionChatResults = (await steerCompletionChat(
-    body.modelId,
-    steerTypesToRun,
-    body.defaultChatMessages,
-    body.steeredChatMessages,
-    body.strength_multiplier,
-    body.n_tokens,
-    body.temperature,
-    body.presence_penalty,
-    body.seed,
-    body.steer_special_tokens,
-    features,
-    hasVector,
-    user,
-    true,
-    body.steer_method,
-    undefined,
-    reads,
-  )) as ReadableStream<any>[];
 
   const readableStreams = steerCompletionChatResults.map((stream) =>
     stream.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()),
@@ -1072,6 +1055,27 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     const reads = (await getPersonaAxisFits(modelId, rowAxisIds, request.user)).map(personaAxisToVectorRead);
 
     if (body.stream) {
+      // Start upstream before returning. An error thrown after the response starts can no
+      // longer set a status code, and Next.js reports it as "failed to pipe response".
+      const upstreamStreams = (await steerCompletionChat(
+        modelId,
+        steerTypesToRun,
+        body.defaultChatMessages,
+        body.steeredChatMessages,
+        body.strength_multiplier,
+        body.n_tokens,
+        body.temperature,
+        body.presence_penalty,
+        body.seed,
+        body.steer_special_tokens,
+        featuresWithVectors,
+        hasVector,
+        request.user,
+        true,
+        body.steer_method,
+        undefined,
+        reads,
+      )) as ReadableStream<any>[];
       const generator = generateResponse(
         body,
         toReturnResult,
@@ -1085,6 +1089,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         measuredWith,
         axisReadouts,
         axisDefinitions,
+        upstreamStreams,
       );
       // Awaited before the response starts, so an inference error (a prompt over the token limit,
       // for one) reaches the catch below as a JSON error, not as a stream that breaks.

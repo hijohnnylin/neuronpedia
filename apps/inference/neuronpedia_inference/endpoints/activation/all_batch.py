@@ -8,12 +8,14 @@ from neuronpedia_inference.config import Config
 from neuronpedia_inference.endpoints.activation.all import (
     ActivationProcessor as SinglePromptActivationProcessor,
 )
-from neuronpedia_inference.endpoints.activation.all import rank_by_percentile_error
+from neuronpedia_inference.endpoints.activation.all import rank_by_percentile_error, resolve_sort_indexes
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     capture_padded_cache_async,
 )
 from neuronpedia_inference.inference_utils.neuron_act_range import NeuronActRangeError
+from neuronpedia_inference.inference_utils.token_limit import raise_if_over_token_limit
 from neuronpedia_inference.memory_cost import activation_all_batch_cost
 from neuronpedia_inference.sae_manager import SAEManager
 from neuronpedia_inference.schemas import (
@@ -25,6 +27,7 @@ from neuronpedia_inference.schemas import (
 from neuronpedia_inference.shared import (
     Model,
     RecoverableOutOfMemory,
+    UserInputError,
     recover_from_oom,
     with_request_lock,
 )
@@ -61,7 +64,7 @@ async def activation_all_batch(
 
     config.check_requested_model(request.model)
     if not sae_manager.is_searchable_sae_set(request.source_set):
-        logger.error(
+        logger.warning(
             "Invalid source set: %s, valid sets are %s",
             request.source_set,
             sae_manager.get_valid_sae_sets(),
@@ -72,6 +75,10 @@ async def activation_all_batch(
 
     if len(request.selected_sources) == 0:
         request.selected_sources = sae_manager.sae_set_to_saes[request.source_set]
+
+    unknown_source = reject_if_unknown_source(*request.selected_sources)
+    if unknown_source is not None:
+        return unknown_source
 
     # Prepend BOS token to prompts that don't have it
     bos_token = Model.get_instance().tokenizer.bos_token
@@ -120,7 +127,7 @@ async def activation_all_batch(
         ]
 
         return ActivationAllBatchResponse(results=response_results)
-    except (BackendUnsupported, NeuronActRangeError) as e:
+    except (BackendUnsupported, NeuronActRangeError, UserInputError) as e:
         return JSONResponse(content={"error": str(e)}, status_code=400)
     except Exception as e:
         # An allocation OOM here is retryable and does not poison the CUDA context, so it
@@ -167,6 +174,7 @@ class ActivationProcessor(SinglePromptActivationProcessor):
         # Tokenize all prompts
         all_tokens = []
         all_str_tokens = []
+        prompt_requests: list[ActivationAllBatchRequest] = []
 
         for prompt in prompts:
             # if the prompt doesn't start with the bos, prepend it
@@ -180,20 +188,20 @@ class ActivationProcessor(SinglePromptActivationProcessor):
                 truncate=False,
             )[0]
 
-            batch_token_limit = config.activation_token_limit / MAX_BATCH_SIZE
-            if len(tokens) > batch_token_limit:
-                raise ValueError(f"Text too long: {len(tokens)} tokens, max is {batch_token_limit} for batch requests")
+            raise_if_over_token_limit(
+                len(tokens), config.activation_token_limit / MAX_BATCH_SIZE, suffix=" for batch requests"
+            )
 
             str_tokens = model.to_str_tokens(prompt, prepend_bos=prepend_bos)
 
-            # Validate sort_by_token_indexes for this prompt
-            for token_index in request.sort_by_token_indexes:
-                if token_index >= len(str_tokens) or token_index < 0:
-                    raise ValueError(
-                        f"Sort by token index {token_index} is out of range for "
-                        f"the given prompt, which only has {len(str_tokens)} tokens."
-                    )
-
+            # Each prompt has its own length, so a negative index resolves per prompt.
+            prompt_requests.append(
+                request.model_copy(
+                    update={
+                        "sort_by_token_indexes": resolve_sort_indexes(request.sort_by_token_indexes, len(str_tokens))
+                    }
+                )
+            )
             all_tokens.append(tokens)
             all_str_tokens.append(str_tokens)
 
@@ -240,7 +248,7 @@ class ActivationProcessor(SinglePromptActivationProcessor):
             seq_cache = {hook: cache[hook][i : i + 1, :seq_len] for hook in hook_names}
 
             # Process this prompt's activations
-            sorted_activations = self._stream_top_activations(request, seq_cache, str_tokens)
+            sorted_activations = self._stream_top_activations(prompt_requests[i], seq_cache, str_tokens)
             # DFA reuses per-layer value+attn_probs within a single prompt only.
             self._dfa_cache = {}
             feature_activations = await self._format_result_and_calculate_dfa(

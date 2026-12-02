@@ -2,6 +2,13 @@
 // The config you add here will be used whenever a users loads a page in their browser.
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
+import {
+  DENY_URLS,
+  IGNORE_ERRORS,
+  SENTRY_APPLICATION_KEY,
+  dropUnownedErrors,
+  isApplicationKeyInjected,
+} from '@/sentry-client-filters';
 import * as Sentry from '@sentry/nextjs';
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
@@ -16,6 +23,21 @@ Sentry.init({
 
   // Add optional integrations for additional features
   // integrations: [Sentry.replayIntegration()],
+  integrations: isApplicationKeyInjected()
+    ? [
+        // Drops errors whose stack frames all come from scripts that are not ours.
+        // Needs `applicationKey` in next.config.js; stays off without it.
+        Sentry.thirdPartyErrorFilterIntegration({
+          filterKeys: [SENTRY_APPLICATION_KEY],
+          behaviour: 'drop-error-if-exclusively-contains-third-party-frames',
+        }),
+      ]
+    : [],
+
+  // Errors from browser extensions, injected scripts and in-app browsers. See sentry-client-filters.ts.
+  denyUrls: DENY_URLS,
+  ignoreErrors: IGNORE_ERRORS,
+  beforeSend: dropUnownedErrors,
 
   // Matches the 25% the server and edge runtimes sample at (see lib/sentry-sampling.ts). A flat
   // rate rather than that sampler because its route exclusions are server-side routes, and

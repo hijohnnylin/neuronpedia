@@ -1456,6 +1456,15 @@ class ExplainProgressFrame(NlaFrameSchema):
     done: Literal[False] = False
 
 
+class StreamErrorFrame(NlaFrameSchema):
+    """Last frame of a ``/describe`` or ``/explain`` stream that failed. No ``[DONE]`` follows.
+
+    Must not carry a ``description``, so the completion counter does not count it.
+    """
+
+    error: str
+
+
 class HealthLimits(NlaSchema):
     """The request caps this process was configured with, so a client can pre-validate."""
 
@@ -1634,6 +1643,13 @@ class _ReconstructionBatcher:
                 if not fut.done():
                     fut.set_result(r)
             processed += len(batch)
+
+
+async def _cancel_tasks(tasks: list[asyncio.Task]) -> None:
+    """Stop the other per-item tasks of a stream after one fails, and wait until they stop."""
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 # ─── Endpoints ──────────────────────────────────────────────────────────────
@@ -2117,6 +2133,7 @@ async def describe(req: DescribeRequest):
       - Partial: {"index": i, "text": "partial...", "done": false}
       - Final:   {"index": i, "description": "...", "mse": ..., "cosine_similarity": ...}
       - End:     [DONE]
+      - Failure: {"error": "..."} as the last frame, with no [DONE]
     """
     client = _require_client()
 
@@ -2219,6 +2236,12 @@ async def describe(req: DescribeRequest):
                                         cosine_similarity=cos,
                                     ).model_dump_json()
                                 )
+                        except Exception:
+                            # Without a frame, the loop below waits for this vector until the client times out.
+                            logger.exception(f"/describe: [{idx + 1}/{n}] failed")
+                            await queue.put(
+                                StreamErrorFrame(error=f"NLA generation failed for vector {idx}.").model_dump_json()
+                            )
                         finally:
                             if needs_skip and batcher is not None:
                                 batcher.skip()
@@ -2231,6 +2254,9 @@ async def describe(req: DescribeRequest):
                             item = await queue.get()
                             yield f"data: {item}\n\n"
                             parsed = json.loads(item)
+                            if "error" in parsed:
+                                await _cancel_tasks(tasks)
+                                return
                             if "description" in parsed:
                                 done_count += 1
                         await asyncio.gather(*tasks)
@@ -2672,6 +2698,12 @@ async def _explain_inner(req: ExplainRequest):
                                     message_index=tok.get("message_index"),
                                 ).model_dump_json()
                             )
+                    except Exception:
+                        # Without a frame, the loop below waits for this position until the client times out.
+                        logger.exception(f"/explain: [{pos_i + 1}/{n}] pos={idx} failed")
+                        await queue.put(
+                            StreamErrorFrame(error=f"NLA generation failed at position {idx}.").model_dump_json()
+                        )
                     finally:
                         if needs_skip and batcher is not None:
                             batcher.skip()
@@ -2681,8 +2713,11 @@ async def _explain_inner(req: ExplainRequest):
                 while done_count < n:
                     item = await queue.get()
                     yield f"data: {item}\n\n"
-                    # Check if this was a final result (has "description" key)
                     parsed = json.loads(item)
+                    if "error" in parsed:
+                        await _cancel_tasks(tasks)
+                        return
+                    # Check if this was a final result (has "description" key)
                     if "description" in parsed:
                         done_count += 1
                 # Ensure all tasks are finished

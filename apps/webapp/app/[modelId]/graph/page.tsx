@@ -141,6 +141,9 @@ export default async function Page(props: {
   }>;
 }) {
   const searchParams = await props.searchParams;
+  // A repeated query key (?slug=a&slug=b) arrives as an array.
+  const rawSlug: string | string[] | undefined = searchParams.slug;
+  searchParams.slug = Array.isArray(rawSlug) ? rawSlug[0] : rawSlug;
   const params = await props.params;
   const { modelId } = params;
   const session = await getServerSession(authOptions);

@@ -98,11 +98,18 @@ The two graph backends are fast for the same reason they are limited: replay
 never calls the Python forward that capture and steering hooks live on, so the
 sites have to be named before the graphs are captured. `STATIC_POINTS` names
 them — `auto` for `resid_post` at every layer (`resid_streams` on a
-hyper-connection trunk), `sae` for the SAE sites once those SAEs load, or an
+hyper-connection trunk), `auto+attn` for `auto` plus `attn` at every
+softmax-attention layer, `sae` for the SAE sites once those SAEs load, or an
 explicit JSON list of `[name, layer]` pairs. Declare `attn` at a layer to keep
-attention and DFA. Because the set is fixed at load, this is a routing decision:
+attention and DFA; `attn` is read-only and never a write site. Because the set is fixed at load, this is a routing decision:
 a pod that did not declare a point cannot grow one, and says so in a 400 that
 lists what it did declare.
+
+On a hybrid model (linear attention or Mamba layers), the `attn` buffers can
+leave too few state-cache blocks for vLLM's default of 128 sequences. The
+engine then starts vLLM again with `max_num_seqs` set to the block count N,
+and logs N. Set `MAX_NUM_SEQS` to N or lower to skip that second start.
+Sequences above the limit wait in vLLM's queue; results do not change.
 
 `STATIC_POINTS_EXTRA` adds sites to a set the server resolves for itself —
 `sae` or `sae+auto` — as a JSON list in the same spelling, `["resid_post.40"]`.

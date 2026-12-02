@@ -185,7 +185,7 @@ export default function FeatureStats({
                   <div className="flex-1 text-right">Value</div>
                   <div className="flex-1 text-right">% of L&#8321;</div>
                 </div>
-                {currentNeuron?.neuron_alignment_indices.map((item, j) => (
+                {currentNeuron?.neuron_alignment_indices?.map((item, j) => (
                   <div key={j} className="mx-0 flex w-full flex-row border-b py-0.5">
                     <div className="basis-1/4">
                       {modelHasNeuronsSourceSet(currentNeuron?.modelId) ? (
@@ -237,7 +237,7 @@ export default function FeatureStats({
                   <div className="flex-1 text-right">P. Corr.</div>
                   <div className="flex-1 text-right">Cos Sim.</div>
                 </div>
-                {currentNeuron?.correlated_neurons_indices.map((item, j) => (
+                {currentNeuron?.correlated_neurons_indices?.map((item, j) => (
                   <div key={j} className="mx-0 flex w-full flex-row py-0.5">
                     <div className="basis-1/4">
                       {modelHasNeuronsSourceSet(currentNeuron?.modelId) ? (
@@ -291,7 +291,7 @@ export default function FeatureStats({
                       </Tooltip.Root>
                     </Tooltip.Provider>
                   </div>
-                  {currentNeuron.decoder_weights_dist.map((value, ind) => (
+                  {currentNeuron.decoder_weights_dist?.map((value, ind) => (
                     <div
                       key={ind}
                       className={`mb-[0.5px] flex flex-row gap-x-1 font-mono font-medium sm:mb-[1px] ${
@@ -397,7 +397,7 @@ export default function FeatureStats({
                     ) : (
                       ''
                     )}
-                    {currentNeuron?.logits_hist_data_bar_values.length > 0 ? (
+                    {(currentNeuron?.logits_hist_data_bar_values?.length ?? 0) > 0 ? (
                       <>
                         <br />
                         <br />
@@ -519,7 +519,7 @@ export default function FeatureStats({
                 }`}
               />
             )}
-            {!showLogHistogram && currentNeuron?.freq_hist_data_bar_values.length > 0 && (
+            {!showLogHistogram && (currentNeuron?.freq_hist_data_bar_values?.length ?? 0) > 0 && (
               <Plot
                 data={[
                   {
@@ -612,7 +612,7 @@ export default function FeatureStats({
                 }`}
               />
             )}
-            {currentNeuron?.logits_hist_data_bar_values.length > 0 && (
+            {(currentNeuron?.logits_hist_data_bar_values?.length ?? 0) > 0 && (
               <Plot
                 className={`mb-3 ml-3.5 mr-0 h-[35px] min-h-[35px] flex-1 ${
                   forceMiniStats ? '' : 'sm:ml-7 sm:mt-1 sm:h-[70px] sm:min-h-[70px]'

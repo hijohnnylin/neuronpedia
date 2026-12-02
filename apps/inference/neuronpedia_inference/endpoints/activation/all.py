@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from neuronpedia_inference.config import Config
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     DfaInputs,
@@ -20,6 +21,7 @@ from neuronpedia_inference.inference_utils.neuron_act_range import (
     NeuronActRangeError,
     neuron_rarity,
 )
+from neuronpedia_inference.inference_utils.token_limit import raise_if_over_token_limit
 from neuronpedia_inference.memory_cost import activation_all_cost
 from neuronpedia_inference.sae_manager import SAEManager
 from neuronpedia_inference.schemas import (
@@ -31,6 +33,7 @@ from neuronpedia_inference.shared import (
     LoadedModel,
     Model,
     RecoverableOutOfMemory,
+    UserInputError,
     recover_from_oom,
     with_request_lock,
 )
@@ -51,6 +54,23 @@ _RANKED_BY_LOWEST_COL = 6
 # response carries every one of those rows as JSON floats, so an unbounded value is both a
 # memory and a payload problem. The webapp asks for 50 and caps itself at 100.
 MAX_NUM_RESULTS = 1000
+
+
+def resolve_sort_indexes(indexes: list[int], n_tokens: int) -> list[int]:
+    """Token positions for ``indexes``, where a negative index counts from the end (-1 is the last token).
+
+    Raises ``UserInputError`` for an index outside the prompt. Indexes must be checked here: a bad
+    one reaches the GPU as an advanced index and a device-side assert kills the server.
+    """
+    positions = []
+    for index in indexes:
+        position = index + n_tokens if index < 0 else index
+        if not 0 <= position < n_tokens:
+            raise UserInputError(
+                f"Sort by token index {index} is out of range for the given prompt, which only has {n_tokens} tokens."
+            )
+        positions.append(position)
+    return positions
 
 
 class ActivationTopKRequest(Protocol):
@@ -87,7 +107,7 @@ async def activation_all(
     config = Config.get_instance()
     config.check_requested_model(request.model)
     if not sae_manager.is_searchable_sae_set(request.source_set):
-        logger.error(
+        logger.warning(
             "Invalid source set: %s, valid sets are %s",
             request.source_set,
             sae_manager.get_valid_sae_sets(),
@@ -98,6 +118,10 @@ async def activation_all(
 
     if len(request.selected_sources) == 0:
         request.selected_sources = sae_manager.sae_set_to_saes[request.source_set]
+
+    unknown_source = reject_if_unknown_source(*request.selected_sources)
+    if unknown_source is not None:
+        return unknown_source
 
     # if the request doesn't start with the bos, prepend it
     bos_token = Model.get_instance().tokenizer.bos_token
@@ -126,7 +150,7 @@ async def activation_all(
         logger.info("Activations result processed successfully")
 
         return result
-    except (BackendUnsupported, NeuronActRangeError) as e:
+    except (BackendUnsupported, NeuronActRangeError, UserInputError) as e:
         return JSONResponse(content={"error": str(e)}, status_code=400)
     except Exception as e:
         # An allocation OOM here is retryable and does not poison the CUDA context, so it
@@ -163,13 +187,9 @@ class ActivationProcessor:
 
         tokens, str_tokens, cache = await self._tokenize_and_get_cache(request.prompt, prepend_bos, request)
 
-        # ensure sort_by_token_indexes doesn't have any out of range indexes
-        # TODO: return a better error for this (currently returns a 500 error)
-        for token_index in request.sort_by_token_indexes:
-            if token_index >= len(str_tokens) or token_index < 0:
-                raise ValueError(
-                    f"Sort by token index {token_index} is out of range for the given prompt, which only has {len(str_tokens)} tokens."
-                )
+        request = request.model_copy(
+            update={"sort_by_token_indexes": resolve_sort_indexes(request.sort_by_token_indexes, len(str_tokens))}
+        )
 
         sorted_activations = self._stream_top_activations(request, cache, str_tokens)
         feature_activations = await self._format_result_and_calculate_dfa(sorted_activations, model, tokens, request)
@@ -198,8 +218,7 @@ class ActivationProcessor:
             prepend_bos=prepend_bos,
             truncate=False,
         )[0]
-        if len(tokens) > config.activation_token_limit:
-            raise ValueError(f"Text too long: {len(tokens)} tokens, max is {config.activation_token_limit}")
+        raise_if_over_token_limit(len(tokens), config.activation_token_limit)
 
         str_tokens = model.to_str_tokens(text, prepend_bos=prepend_bos)
 

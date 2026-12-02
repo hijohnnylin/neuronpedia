@@ -14,6 +14,10 @@ from neuronpedia_inference.endpoints.activation.single import (
     process_neuron_activations,
     vector_activation_values,
 )
+from neuronpedia_inference.endpoints.util.request_checks import (
+    reject_if_no_content_tokens,
+    reject_if_unknown_source,
+)
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     calculate_dfa_for_values,
@@ -79,7 +83,7 @@ async def activation_single_batch(
     if (request.source is not None and request.index is not None) == (
         request.vector is not None and request.hook is not None
     ):
-        logger.error("Invalid request data: exactly one of layer/index or vector must be provided")
+        logger.warning("Invalid request data: exactly one of layer/index or vector must be provided")
         return JSONResponse(
             content={"error": "Invalid request data: exactly one of layer/index or vector must be provided"},
             status_code=400,
@@ -87,6 +91,9 @@ async def activation_single_batch(
 
     if request.source is not None and request.index is not None:
         source = request.source
+        unknown_source = reject_if_unknown_source(source)
+        if unknown_source is not None:
+            return unknown_source
         layer_num = get_layer_num_from_sae_id(source)
         index = int(request.index)
 
@@ -118,6 +125,11 @@ async def activation_single_batch(
             too_long = reject_if_over_token_limit(len(tokens), batch_token_limit, suffix=" for batch requests")
             if too_long is not None:
                 return too_long
+
+            # The BOS activation is dropped from the result, so a BOS-only prompt would leave no values.
+            no_tokens = reject_if_no_content_tokens(tokens, model.tokenizer.bos_token_id)
+            if no_tokens is not None:
+                return no_tokens
 
             str_tokens: list[str] = model.to_str_tokens(prompt, prepend_bos=prepend_bos)  # type: ignore
 
@@ -169,6 +181,10 @@ async def activation_single_batch(
             too_long = reject_if_over_token_limit(len(tokens), batch_token_limit, suffix=" for batch requests")
             if too_long is not None:
                 return too_long
+
+            no_tokens = reject_if_no_content_tokens(tokens)
+            if no_tokens is not None:
+                return no_tokens
 
             str_tokens: list[str] = model.to_str_tokens(prompt, prepend_bos=prepend_bos)  # type: ignore
             all_tokens.append(tokens)

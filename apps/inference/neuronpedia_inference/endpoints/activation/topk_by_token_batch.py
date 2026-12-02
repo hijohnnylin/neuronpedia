@@ -7,6 +7,7 @@ from interp_engine import special_token_positions
 
 from neuronpedia_inference.config import Config
 from neuronpedia_inference.endpoints.activation.topk_by_token import build_token_results, top_features_by_token
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     capture_padded_cache_async,
@@ -72,6 +73,9 @@ async def activation_topk_by_token_batch(
         )
 
     source = request.source
+    unknown_source = reject_if_unknown_source(source)
+    if unknown_source is not None:
+        return unknown_source
     top_k = request.top_k if request.top_k is not None else DEFAULT_TOP_K
     # With no BOS token (Qwen3), position 0 is a real token, so keep it.
     ignore_bos = request.ignore_bos and bool(model.tokenizer.bos_token)

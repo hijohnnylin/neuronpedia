@@ -31,9 +31,13 @@ export function getBlogDateString(date: string) {
     });
 }
 
-export const getPostBySlug = async (slug: string): Promise<{ meta: PostMetaData; content: any }> => {
+/** Returns `null` when no post file exists for the slug. */
+export const getPostBySlug = async (slug: string): Promise<{ meta: PostMetaData; content: any } | null> => {
   const formattedSlug = slug.replace(/\.mdx$/, '');
   const filePath = path.join(rootDir, `${formattedSlug}.mdx`);
+  if (!fs.existsSync(filePath)) {
+    return null;
+  }
   let fileContent = fs.readFileSync(filePath, { encoding: 'utf8' });
   fileContent = fileContent.replaceAll('ASSET_BASE_URL', ASSET_BASE_URL);
   const { frontmatter, content } = await compileMDX({
@@ -54,8 +58,10 @@ export const getPostsMetaData = async () => {
   const posts = [];
   // @eslint-disable-next-line
   for (const fileName of files) {
-    const { meta } = await getPostBySlug(fileName);
-    posts.push(meta);
+    const post = await getPostBySlug(fileName);
+    if (post) {
+      posts.push(post.meta);
+    }
   }
   // Sort posts by date in descending order (newest first)
   posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());

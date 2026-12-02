@@ -1,5 +1,6 @@
 # ruff: noqa: T201
 
+import importlib.util
 import os
 import time
 from collections.abc import Awaitable, Callable
@@ -12,6 +13,7 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Request, Response
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from huggingface_hub import constants as hf_constants
 from sentence_transformers import SentenceTransformer
 
 from neuronpedia_autointerp.operation_ids import sdk_operation_id
@@ -40,6 +42,12 @@ router = APIRouter(prefix=VERSION_PREFIX_PATH)
 # Load environment variables from .env file
 load_dotenv()
 SECRET = os.getenv("SECRET")
+
+# A host can set HF_HUB_ENABLE_HF_TRANSFER=1 without installing `hf_transfer`, and every download
+# then raises. The flag is read at import time, so turn off the loaded constant.
+if hf_constants.HF_HUB_ENABLE_HF_TRANSFER and importlib.util.find_spec("hf_transfer") is None:
+    print("HF_HUB_ENABLE_HF_TRANSFER is set but 'hf_transfer' is not installed; using the default downloader")
+    hf_constants.HF_HUB_ENABLE_HF_TRANSFER = False
 
 # Callers authenticate with a shared secret in `x-secret-key`, and it reaches Sentry by two
 # routes. The obvious one is `request.headers`: the SDK redacts Authorization, Cookie and

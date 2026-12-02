@@ -6,6 +6,7 @@ import {
   LENS_TYPES,
   LensChatMessage,
   LensDoneMessage,
+  LensErrorMessage,
   LensErrorResponse,
   LensMetaMessage,
   LensSteerToken,
@@ -446,9 +447,34 @@ export async function POST(request: Request) {
       return NextResponse.json({ meta, tokens, done });
     }
 
-    // Pipe the NDJSON stream straight to the browser. Inference emits the frames in the shape
-    // this route publishes, so there is nothing to rewrite on the way past.
-    return new Response(inferenceResponse.body, {
+    // Pipe the NDJSON stream to the browser. Inference emits the frames in the shape this route
+    // publishes, so there is nothing to rewrite on the way past. If the upstream connection drops
+    // mid-stream, the status code is already sent. End with an `error` frame instead of an error
+    // on the pipe, which Next.js reports as "failed to pipe response".
+    const upstream = inferenceResponse.body.getReader();
+    const encoder = new TextEncoder();
+    const pipedBody = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await upstream.read();
+          if (done) {
+            controller.close();
+          } else {
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          // The caller hung up, so nobody is left to tell.
+          if (!request.signal.aborted) {
+            console.warn('Lens stream lost its upstream connection:', error);
+            const frame: LensErrorMessage = { kind: 'error', error: 'The lens stream was interrupted.' };
+            controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
+          }
+          controller.close();
+        }
+      },
+      cancel: (reason) => upstream.cancel(reason),
+    });
+    return new Response(pipedBody, {
       status: 200,
       headers: {
         'Content-Type': 'application/x-ndjson; charset=utf-8',

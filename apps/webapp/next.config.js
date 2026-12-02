@@ -140,6 +140,9 @@ module.exports = withSentryConfig(module.exports, {
   org: 'johnny-66',
   project: 'neuronpedia',
 
+  // Must match SENTRY_APPLICATION_KEY in sentry-client-filters.ts
+  applicationKey: 'neuronpedia-webapp',
+
   // Only print logs for uploading source maps in CI
   silent: !process.env.CI,
 
@@ -149,18 +152,24 @@ module.exports = withSentryConfig(module.exports, {
   // Upload a larger set of source maps for prettier stack traces (increases build time)
   widenClientFileUpload: true,
 
+  // Upload all source maps once after the build, not once per webpack compiler
+  useRunAfterProductionCompileHook: true,
+
   // Hides source maps from generated client bundles
   hideSourceMaps: true,
   telemetry: false,
 
   sourcemaps: {
+    // Source maps are generated even when nothing uploads them, so skip them without a token
+    // and on Vercel preview builds
+    disable: !process.env.SENTRY_AUTH_TOKEN || (!!process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production'),
     deleteSourcemapsAfterUpload: true,
   },
 
   webpack: {
-    // Automatically annotate React components to show their full name in breadcrumbs and session replay
+    // Runs Babel on every component file. Only adds component names to replay and breadcrumbs.
     reactComponentAnnotation: {
-      enabled: true,
+      enabled: false,
     },
 
     // Automatically tree-shake Sentry logger statements to reduce bundle size

@@ -33,7 +33,7 @@ async def sae_topk_by_decoder_cossim(
 ):
     # Ensure exactly one of features or vector is provided
     if (request.feature is not None) == (request.vector is not None):
-        logger.error("Invalid request data: exactly one of feature or vector must be provided")
+        logger.warning("Invalid request data: exactly one of feature or vector must be provided")
         return JSONResponse(
             content={"error": "Invalid request data: exactly one of feature or vector must be provided"},
             status_code=400,

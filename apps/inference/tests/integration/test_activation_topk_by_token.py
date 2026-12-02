@@ -11,7 +11,6 @@ from tests.conftest import (
     INVALID_SAE_SOURCE,
     MODEL_ID,
     SAE_SELECTED_SOURCES,
-    SAELENS_MODEL_ID,
     TEST_PROMPT,
     X_SECRET_KEY,
 )
@@ -189,14 +188,14 @@ def test_activation_topk_by_token_invalid_source(client: TestClient):
         ignore_bos=True,
     )
 
-    with pytest.raises(AssertionError) as excinfo:
-        client.post(
-            ENDPOINT,
-            json=request.model_dump(),
-            headers={"X-SECRET-KEY": X_SECRET_KEY},
-        )
+    response = client.post(
+        ENDPOINT,
+        json=request.model_dump(),
+        headers={"X-SECRET-KEY": X_SECRET_KEY},
+    )
 
-    assert f"Found 0 entries when searching for {SAELENS_MODEL_ID}/{INVALID_SAE_SOURCE}" in str(excinfo.value)
+    assert response.status_code == 400
+    assert response.json()["error"] == f"Unknown source: {INVALID_SAE_SOURCE}"
 
 
 def test_activation_topk_by_token_long_prompt(client: TestClient):

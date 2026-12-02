@@ -67,7 +67,8 @@ def parse_env_and_args():
     # Declared tap set for the vLLM backend: selects the engine's backend="vllm-static", which keeps
     # the CUDA graphs and cuts holes in them at these sites only. Unset keeps the hooked vLLM, where
     # every site is reachable and none are fast. "auto" declares resid_post at every layer
-    # (resid_streams on a hyper-connection trunk); "sae" declares the SAE hook sites once those SAEs
+    # (resid_streams on a hyper-connection trunk); "auto+attn" adds attn at every softmax-attention
+    # layer; "sae" declares the SAE hook sites once those SAEs
     # load; "sae+auto" declares both, for a pod whose SAEs read points auto does not and whose lens
     # needs layers the SAEs do not cover; a JSON list of [name, layer] pairs is an explicit set.
     # Declare attn at a layer to keep attention/DFA. Anything not declared 400s, so this is a

@@ -40,7 +40,7 @@ export default function UmapPane({
   const [layer, setLayer] = useState(defaultLayer);
 
   const modelIdChanged = (newModelId: string) => {
-    const newSourceSet = getSourceSetsForModelId(newModelId)?.[0].name;
+    const newSourceSet = getSourceSetsForModelId(newModelId)[0]?.name ?? '';
     if (newWindowOnSaeChange) {
       window.open(`/${newModelId}/${getFirstSourceForSourceSet(newModelId, newSourceSet)}`, '_blank');
     } else {

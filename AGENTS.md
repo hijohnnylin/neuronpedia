@@ -175,8 +175,9 @@ human create and apply it.
 Inference, graph and NLA hosts are not configured with environment variables. They live in the
 `ComputeHost` table and are resolved through `apps/webapp/lib/db/compute-host.ts`. Use
 `resolveHost` / `resolveHosts` for a URL, or `computeFetch` when you want failover handled for you.
-Do not add a new `USE_LOCALHOST_*` flag or read a host out of `lib/env.ts`; only the shared secrets
-live there.
+Do not read a host out of `lib/env.ts`; only the shared secrets live there. The one exception is
+`USE_LOCALHOST_INFERENCE` / `_GRAPH` / `_NLA`, which send a development server to a local process and
+are ignored when `NODE_ENV` is production. Do not add others.
 
 Registration goes through `POST /api/compute-host/register`, which needs an admin API key.
 `GET /api/compute-host` lists every row for the same key; the status page reads it to learn which

@@ -1,3 +1,4 @@
+import { ApiError, badRequest, upstreamError } from '@/lib/api-error';
 import type {
   ForwardPassResponse,
   GraphChatMessage,
@@ -418,6 +419,14 @@ export type SteeredPositionIdentifier = {
   tokenActivePosition: number;
 };
 
+/** Every graph host is at capacity. Expected under load, so routes answer it without reporting it. */
+export class GraphBusyError extends ApiError {
+  constructor(message: string) {
+    super(503, message);
+    this.name = 'GraphBusyError';
+  }
+}
+
 export const steerLogits = async (
   modelId: string,
   sourceSetName: string,
@@ -450,7 +459,24 @@ export const steerLogits = async (
 
   const response = await graphFetch(modelId, sourceSetName, action, body);
 
-  const json = await response.json();
+  // A crashed or proxied server answers in plain text, which is our fault rather than the caller's.
+  const responseText = await response.text();
+  let json;
+  try {
+    json = JSON.parse(responseText);
+  } catch {
+    throw upstreamError(
+      'graph',
+      new Error(`Graph server returned non-JSON response (HTTP ${response.status}: ${responseText.slice(0, 200)})`),
+    );
+  }
+  // The graph server words its 400s for the caller (e.g. "When ablate is True, delta must be None").
+  if (response.status >= 400 && response.status < 500 && typeof json.error === 'string') {
+    throw badRequest(json.error);
+  }
+  if (response.status === 503 && typeof json.error === 'string') {
+    throw new GraphBusyError(json.error);
+  }
   if (json.error) {
     throw new Error(json.error);
   }

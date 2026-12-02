@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
 import { ComputeService, Prisma } from '@prisma/client';
 import {
@@ -5,10 +6,14 @@ import {
   GRAPH_SERVER_SECRET,
   INFERENCE_HOST_OVERRIDES,
   INFERENCE_SERVER_SECRET,
+  LOCALHOST_GRAPH_HOST,
   LOCALHOST_INFERENCE_HOST,
+  LOCALHOST_NLA_HOST,
   NLA_SERVER_SECRET,
   SPARSITY_SERVER_SECRET,
+  USE_LOCALHOST_GRAPH,
   USE_LOCALHOST_INFERENCE,
+  USE_LOCALHOST_NLA,
 } from '../env';
 import { getSourceSetNameFromSource } from '../utils/source';
 import { AuthenticatedUser } from '../with-user';
@@ -41,9 +46,14 @@ const DEFAULT_ATTEMPT_TIMEOUT_MS = 60_000;
 // changes, so hold it briefly per serverless instance.
 const CACHE_TTL_MS = 30_000;
 
-export class NoComputeHostError extends Error {
+/**
+ * Nothing registered serves the target. This is an expected state (a source whose pod is
+ * down or not yet launched), so it is a 404 the route wrapper renders, not a Sentry error.
+ */
+export class NoComputeHostError extends ApiError {
   constructor(target: ResolveTarget) {
     super(
+      404,
       `No ${target.service} host available for model "${target.modelId}"` +
         (target.sourceId ? ` source "${target.sourceId}"` : '') +
         (target.sourceSetName ? ` source set "${target.sourceSetName}"` : '') +
@@ -56,8 +66,9 @@ export class NoComputeHostError extends Error {
 /**
  * What the caller needs a host for.
  *
- * For INFERENCE, `sourceId` and `sourceSetName` narrow to hosts that have the
- * matching SAE loaded. Passing neither asks for any host serving the model,
+ * For INFERENCE, `sourceId` and `sourceSetName` narrow to hosts linked to the
+ * matching SAE; none is returned when no host lists it. Passing neither asks
+ * for any host serving the model,
  * which is what jlens, steering and the assistant axis want.
  */
 export type ResolveTarget = {
@@ -153,26 +164,11 @@ function buildWhere(target: ResolveTarget): Prisma.ComputeHostWhereInput {
   return base;
 }
 
+// A source-specific lookup matches only hosts linked to that source. A host with no
+// source links serves the model without SAEs (lens, steering, raw activations), so
+// it is not a fallback: an SAE request sent there fails inside the pod.
 async function queryHosts(target: ResolveTarget): Promise<CachedHost[]> {
-  const select = { hostUrl: true };
-  const hosts = await prisma.computeHost.findMany({ where: buildWhere(target), select });
-
-  // An inference host with no source links serves anything the model can do, so
-  // a source-specific lookup that found nothing falls back to those. Graph and
-  // NLA have no such notion: an unlinked host there is a misconfiguration, not
-  // a wildcard.
-  if (hosts.length === 0 && target.service === ComputeService.INFERENCE && (target.sourceId || target.sourceSetName)) {
-    return prisma.computeHost.findMany({
-      where: {
-        service: ComputeService.INFERENCE,
-        modelId: target.modelId,
-        sources: { none: {} },
-      },
-      select,
-    });
-  }
-
-  return hosts;
+  return prisma.computeHost.findMany({ where: buildWhere(target), select: { hostUrl: true } });
 }
 
 async function assertCanAccess(target: ResolveTarget): Promise<boolean> {
@@ -183,6 +179,20 @@ async function assertCanAccess(target: ResolveTarget): Promise<boolean> {
   return userCanAccessModelAndSourceSet(target.modelId, sourceSetName, target.user ?? null, true);
 }
 
+/** The local server set by a USE_LOCALHOST_* flag for this service, if any. */
+function localhostHost(service: ComputeService): string | undefined {
+  if (service === ComputeService.INFERENCE && USE_LOCALHOST_INFERENCE) {
+    return LOCALHOST_INFERENCE_HOST;
+  }
+  if (service === ComputeService.GRAPH && USE_LOCALHOST_GRAPH) {
+    return LOCALHOST_GRAPH_HOST;
+  }
+  if (service === ComputeService.NLA && USE_LOCALHOST_NLA) {
+    return LOCALHOST_NLA_HOST;
+  }
+  return undefined;
+}
+
 /**
  * Base URLs for the given target, best candidate first. Empty when the caller
  * cannot see the source set, or when nothing is registered.
@@ -191,8 +201,9 @@ export async function resolveHosts(target: ResolveTarget): Promise<string[]> {
   if (!(await assertCanAccess(target))) {
     return [];
   }
-  if (target.service === ComputeService.INFERENCE && USE_LOCALHOST_INFERENCE) {
-    return [LOCALHOST_INFERENCE_HOST];
+  const localhost = localhostHost(target.service);
+  if (localhost) {
+    return [localhost];
   }
   const override = target.service === ComputeService.INFERENCE ? INFERENCE_HOST_OVERRIDES[target.modelId] : undefined;
   if (override) {
@@ -228,6 +239,16 @@ export async function resolveHost(target: ResolveTarget): Promise<string> {
  */
 const isHostFault = (status: number) => status >= 500 || status === 408 || status === 429;
 
+/** Aborts after `ms`, like AbortSignal.timeout, unless `clear()` runs first. */
+const headersDeadline = (ms: number) => {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException(`The operation timed out after ${ms}ms`, 'TimeoutError')),
+    ms,
+  );
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+};
+
 /**
  * Fetch from a compute host, failing over across every candidate.
  *
@@ -244,13 +265,16 @@ const isHostFault = (status: number) => status >= 500 || status === 408 || statu
  * abort from the caller's own signal does not: the client has gone, so another
  * host would only burn more GPU time on an answer nobody will read.
  *
+ * With `streaming`, the cap applies only until the response headers arrive. A
+ * streamed body can run longer than one attempt, and the cap would cut it off.
+ *
  * `init.body` must be replayable across attempts, so a string or a Uint8Array
  * rather than a ReadableStream.
  */
 export async function computeFetch(
   target: ResolveTarget,
   path: string,
-  init: Omit<RequestInit, 'headers'> & { headers?: HeadersInit; timeoutMs?: number } = {},
+  init: Omit<RequestInit, 'headers'> & { headers?: HeadersInit; timeoutMs?: number; streaming?: boolean } = {},
 ): Promise<Response> {
   const hosts = await resolveHosts(target);
   if (hosts.length === 0) {
@@ -260,6 +284,7 @@ export async function computeFetch(
   const {
     timeoutMs = ATTEMPT_TIMEOUT_MS[target.service] ?? DEFAULT_ATTEMPT_TIMEOUT_MS,
     signal: callerSignal,
+    streaming = false,
     ...rest
   } = init;
   const fetchInit: RequestInit = { ...rest, headers: computeHeaders(target.service, init.headers) };
@@ -276,13 +301,14 @@ export async function computeFetch(
   for (let i = 0; i < hosts.length; i += 1) {
     const hostUrl = hosts[i];
     const url = `${hostUrl}${path}`;
-    const attemptTimeout = AbortSignal.timeout(timeoutMs);
+    const deadline = streaming ? headersDeadline(timeoutMs) : { signal: AbortSignal.timeout(timeoutMs), clear() {} };
+    const attemptTimeout = deadline.signal;
     try {
       // eslint-disable-next-line no-await-in-loop
       const res = await fetch(url, {
         ...fetchInit,
         signal: callerSignal ? AbortSignal.any([callerSignal, attemptTimeout]) : attemptTimeout,
-      });
+      }).finally(deadline.clear);
       if (res.ok || !isHostFault(res.status)) {
         // eslint-disable-next-line no-await-in-loop
         await releaseLast();

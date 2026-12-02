@@ -26,8 +26,11 @@ import * as Sentry from '@sentry/nextjs';
 import createClient from 'openapi-fetch';
 import { NoComputeHostError, resolveHost, resolveHosts } from '../db/compute-host';
 import { INFERENCE_SERVER_SECRET } from '../env';
+import { InferenceServerError } from './inference-error';
 import { LensOracleRequest, LensPromptRequest } from './lens';
 import { NeuronIdentifier } from './neuron-identifier';
+
+export { InferenceServerError };
 
 // Every lookup in this file is for the inference service; the rest of the
 // target varies.
@@ -39,23 +42,6 @@ const inferenceTarget = (
   modelId,
   ...narrow,
 });
-
-/**
- * An error the inference server returned, carrying its status and message.
- *
- * Without this the routes collapse every non-2xx into `500 Unknown Error`, which
- * throws away the half of the response that tells the caller what to do — e.g.
- * "this model's tokenizer has no chat template, use /api/steer with a raw prompt".
- */
-export class InferenceServerError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = 'InferenceServerError';
-    this.status = status;
-  }
-}
 
 /** Inference errors are `{ error: string }` on every endpoint; fall back to the status text. */
 const messageFromInferenceErrorBody = (body: unknown, response: Response): string => {

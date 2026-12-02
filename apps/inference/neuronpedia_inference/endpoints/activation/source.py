@@ -8,11 +8,13 @@ from fastapi.responses import JSONResponse
 
 from neuronpedia_inference.config import Config
 from neuronpedia_inference.endpoints.activation.single import bos_positions
+from neuronpedia_inference.endpoints.util.request_checks import reject_if_unknown_source
 from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     capture_padded_cache_async,
 )
 from neuronpedia_inference.inference_utils.neuron_act_range import NeuronActRangeError, top_rare_neurons
+from neuronpedia_inference.inference_utils.token_limit import raise_if_over_token_limit
 from neuronpedia_inference.memory_cost import activation_source_cost
 from neuronpedia_inference.sae_manager import SAE_TYPE, SAEManager
 from neuronpedia_inference.schemas import (
@@ -23,6 +25,7 @@ from neuronpedia_inference.schemas import (
 from neuronpedia_inference.shared import (
     Model,
     RecoverableOutOfMemory,
+    UserInputError,
     recover_from_oom,
     with_request_lock,
 )
@@ -62,6 +65,10 @@ async def activation_source(
             status_code=400,
         )
 
+    unknown_source = reject_if_unknown_source(request.source)
+    if unknown_source is not None:
+        return unknown_source
+
     # if the request doesn't start with the bos, prepend it
     bos_token = Model.get_instance().tokenizer.bos_token
     # iterate through prompts and prepend bos if needed
@@ -79,7 +86,7 @@ async def activation_source(
         logger.info("Activations result processed successfully")
 
         return ActivationSourceResponse(results=result)
-    except (BackendUnsupported, NeuronActRangeError) as e:
+    except (BackendUnsupported, NeuronActRangeError, UserInputError) as e:
         return JSONResponse(content={"error": str(e)}, status_code=400)
     except Exception as e:
         # An allocation OOM here is retryable and does not poison the CUDA context, so it
@@ -142,17 +149,13 @@ class ActivationProcessor:
 
             # if prompts is an array of one string, the max is config.activation_token_limit
             # if prompts is an array of multiple strings, the max is config.activation_token_limit / MAX_BATCH_SIZE
-            if isinstance(prompts, list) and len(prompts) == 1:
-                batch_token_limit = config.activation_token_limit
+            if len(prompts) == 1:
+                raise_if_over_token_limit(
+                    len(tokens), config.activation_token_limit, suffix=" for single string requests"
+                )
             else:
-                batch_token_limit = config.activation_token_limit / MAX_BATCH_SIZE
-            if len(tokens) > batch_token_limit:
-                if isinstance(prompts, list) and len(prompts) == 1:
-                    raise ValueError(
-                        f"Text too long: {len(tokens)} tokens, max is {config.activation_token_limit} for single string requests"
-                    )
-                raise ValueError(
-                    f"Text too long: {len(tokens)} tokens, max is {config.activation_token_limit / MAX_BATCH_SIZE} for batch requests"
+                raise_if_over_token_limit(
+                    len(tokens), config.activation_token_limit / MAX_BATCH_SIZE, suffix=" for batch requests"
                 )
 
             str_tokens = model.to_str_tokens(prompt, prepend_bos=False)

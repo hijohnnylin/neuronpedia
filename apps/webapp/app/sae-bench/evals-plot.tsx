@@ -4,8 +4,8 @@ import { Button } from '@/components/shadcn/button';
 import * as Select from '@radix-ui/react-select';
 import { JSONSchema } from 'json-schema-to-typescript';
 import { ChevronDownIcon, ExternalLinkIcon } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
-import Plotly from 'plotly.js-dist-min';
 import { DataTableFilterMeta } from 'primereact/datatable';
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
@@ -14,14 +14,13 @@ import { PCA_BASELINES } from './pca-baselines-data';
 
 import { convertEvalTypeToHash, convertNumToAbbr, MetricColumn } from './evals-table';
 
-// const Plot = dynamic(
-//   () => Promise.resolve(import('plotly.js-dist-min').then((Plotly) => createPlotlyComponent(Plotly))),
-//   {
-//     ssr: false,
-//   },
-// );
-
-const Plot = createPlotlyComponent(Plotly);
+// plotly needs `self`, which does not exist during SSR.
+const Plot = dynamic(
+  () => Promise.resolve(import('plotly.js-dist-min').then((Plotly) => createPlotlyComponent(Plotly))),
+  {
+    ssr: false,
+  },
+);
 
 export function getSaeBenchDisplayString(v: string) {
   return v === 'sae_bench'

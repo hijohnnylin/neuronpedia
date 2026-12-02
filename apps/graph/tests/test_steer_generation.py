@@ -124,9 +124,11 @@ def test_every_resolved_knob_is_stated_so_the_file_adds_nothing():
 def test_the_request_resolves_against_the_models_own_generation_config(hf_model: GPT2LMHeadModel):
     """Unset knobs take the file `transformers` loaded onto the model; passed ones win."""
     model = FakeInterpEngineModel(hf_model)
-    hf_model.generation_config.temperature = 0.6
-    hf_model.generation_config.top_k = 20
-    hf_model.generation_config.top_p = 0.95
+    config = hf_model.generation_config
+    assert config is not None
+    config.temperature = 0.6
+    config.top_k = 20
+    config.top_p = 0.95
     try:
         assert recommended_sampling(model) == RecommendedSampling(
             temperature=0.6, top_k=20, top_p=0.95, do_sample=False, source="hf_model.generation_config"
@@ -139,9 +141,9 @@ def test_the_request_resolves_against_the_models_own_generation_config(hf_model:
             SamplingSettings(temperature=0.7, top_k=None, top_p=0.95, presence_penalty=1.5)
         )
     finally:
-        hf_model.generation_config.temperature = 1.0
-        hf_model.generation_config.top_k = 50
-        hf_model.generation_config.top_p = 1.0
+        config.temperature = 1.0
+        config.top_k = 50
+        config.top_p = 1.0
 
 
 def test_a_model_without_a_generation_config_is_neutral():

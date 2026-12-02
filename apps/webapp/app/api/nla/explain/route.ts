@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
 import { ChatMessage, isChatMessageArray } from '@/lib/nla-chat-template';
@@ -61,9 +62,14 @@ async function renderTextFromMessages(
   return data.text;
 }
 
-function parseSseLines(lines: string[]): { results: ExplainResultRecord[]; meta: SseMeta | null } {
+function parseSseLines(lines: string[]): {
+  results: ExplainResultRecord[];
+  meta: SseMeta | null;
+  error: string | null;
+} {
   const results: ExplainResultRecord[] = [];
   let meta: SseMeta | null = null;
+  let error: string | null = null;
   lines
     .filter((line) => line.startsWith('data: '))
     .forEach((line) => {
@@ -71,7 +77,9 @@ function parseSseLines(lines: string[]): { results: ExplainResultRecord[]; meta:
       if (data === '[DONE]') return;
       try {
         const parsed = JSON.parse(data);
-        if ('layer_index' in parsed && 'total' in parsed) {
+        if ('error' in parsed) {
+          error = String(parsed.error);
+        } else if ('layer_index' in parsed && 'total' in parsed) {
           meta = parsed;
         } else if ('description' in parsed) {
           results.push(parsed);
@@ -80,7 +88,7 @@ function parseSseLines(lines: string[]): { results: ExplainResultRecord[]; meta:
         // skip malformed events
       }
     });
-  return { results, meta };
+  return { results, meta, error };
 }
 
 function positionForSort(r: ExplainResultRecord): number {
@@ -92,12 +100,16 @@ function sortExplainResultsByPosition(results: ExplainResultRecord[]): ExplainRe
   return [...results].sort((a, b) => positionForSort(a) - positionForSort(b));
 }
 
-async function collectExplainResults(stream: ReadableStream<Uint8Array>): Promise<ParsedExplainPayload> {
+// `error` is set when the NLA server ended the stream with an error frame.
+async function collectExplainResults(
+  stream: ReadableStream<Uint8Array>,
+): Promise<ParsedExplainPayload & { error: string | null }> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   const allResults: ExplainResultRecord[] = [];
   let latestMeta: SseMeta | null = null;
+  let streamError: string | null = null;
 
   while (true) {
     // eslint-disable-next-line no-await-in-loop
@@ -107,21 +119,24 @@ async function collectExplainResults(stream: ReadableStream<Uint8Array>): Promis
 
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';
-    const { results: batchResults, meta: batchMeta } = parseSseLines(lines);
+    const { results: batchResults, meta: batchMeta, error: batchError } = parseSseLines(lines);
     allResults.push(...batchResults);
     if (batchMeta) latestMeta = batchMeta;
+    if (batchError) streamError = batchError;
   }
 
   if (buffer) {
-    const { results: batchResults, meta: batchMeta } = parseSseLines([buffer]);
+    const { results: batchResults, meta: batchMeta, error: batchError } = parseSseLines([buffer]);
     allResults.push(...batchResults);
     if (batchMeta) latestMeta = batchMeta;
+    if (batchError) streamError = batchError;
   }
 
   return {
     results: sortExplainResultsByPosition(allResults),
     layer_index: latestMeta?.layer_index ?? 0,
     prompt_length: latestMeta?.prompt_length ?? allResults.length,
+    error: streamError,
   };
 }
 
@@ -488,6 +503,10 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     try {
       text = await renderTextFromMessages(modelId, nlaSourceId, messages, addGenerationPrompt);
     } catch (err) {
+      // A 4xx the wrapper already knows how to render, e.g. a missing nlaSourceId.
+      if (err instanceof ApiError && err.status < 500) {
+        throw err;
+      }
       return NextResponse.json(
         { error: err instanceof Error ? err.message : 'Failed to render chat template' },
         { status: 502 },
@@ -679,6 +698,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       positions: missing,
       max_new_tokens: EXPLAIN_MAX_NEW_TOKENS,
     }),
+    streaming: true,
   });
 
   if (!nlaResponse.ok) {
@@ -697,6 +717,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   // returned `cacheId` is immediately valid for follow-up requests.
   if (!wantsStream) {
     const parsed = await collectExplainResults(nlaResponse.body);
+    if (parsed.error) {
+      return NextResponse.json({ error: `NLA server error: ${parsed.error}` }, { status: 502 });
+    }
     const merged = new Map(prior.byPosition);
     parsed.results.forEach((r) => {
       const p = r.position;

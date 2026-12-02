@@ -84,6 +84,7 @@ export interface paths {
      *       - Partial: {"index": i, "text": "partial...", "done": false}
      *       - Final:   {"index": i, "description": "...", "mse": ..., "cosine_similarity": ...}
      *       - End:     [DONE]
+     *       - Failure: {"error": "..."} as the last frame, with no [DONE]
      */
     post: operations['describe_describe_post'];
     delete?: never;

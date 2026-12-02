@@ -74,7 +74,7 @@ async def activation_attention(
     # among the reasons -- the worker gathers the heads before they leave the device.
     refusal = model.refuses(Address("attn_probs", request.layer))
     if refusal is not None:
-        logger.error("Refusing attention for %s: %s", request.model, refusal)
+        logger.warning("Refusing attention for %s: %s", request.model, refusal)
         return JSONResponse(
             content={"error": f"Attention patterns are not available on this instance: {refusal}"},
             status_code=400,

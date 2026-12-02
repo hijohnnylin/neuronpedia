@@ -137,10 +137,36 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   console.log(body);
 
   const { modelId } = body;
-  const selectedLayers = ((body.selectedLayers || []) as string[]).sort();
-  const sortIndexes = (body.sortIndexes as number[]).sort();
+  if (typeof modelId !== 'string' || modelId === '') {
+    throw badRequest('Missing modelId.');
+  }
   const sourceSetName = body.sourceSet;
+  if (typeof sourceSetName !== 'string' || sourceSetName === '') {
+    throw badRequest('Missing sourceSet.');
+  }
+  if (
+    typeof body.text !== 'string' &&
+    !(Array.isArray(body.text) && body.text.every((t: unknown) => typeof t === 'string'))
+  ) {
+    throw badRequest('text must be a string or an array of strings.');
+  }
+  if (body.selectedLayers !== undefined && !Array.isArray(body.selectedLayers)) {
+    throw badRequest('selectedLayers must be an array.');
+  }
+  if (body.sortIndexes !== undefined && !Array.isArray(body.sortIndexes)) {
+    throw badRequest('sortIndexes must be an array.');
+  }
+  const selectedLayers = ((body.selectedLayers || []) as string[]).sort();
+  const sortIndexes = ((body.sortIndexes || []) as number[]).sort();
+  // Same default as the SavedSearch column and the documented request field.
+  const ignoreBos = body.ignoreBos ?? true;
+  if (typeof ignoreBos !== 'boolean') {
+    throw badRequest('ignoreBos must be a boolean.');
+  }
 
+  if (body.numResults !== undefined && typeof body.numResults !== 'number') {
+    throw badRequest('numResults must be a number.');
+  }
   const numResults = body.numResults || NUMBER_TOP_RESULTS;
   if (numResults < 1) {
     throw badRequest('numResults must be greater than 0.');
@@ -148,6 +174,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     throw badRequest('numResults must be less than 100.');
   }
 
+  if (body.densityThreshold !== undefined && typeof body.densityThreshold !== 'number') {
+    throw badRequest('densityThreshold must be a number.');
+  }
   const densityThreshold = body.densityThreshold || DEFAULT_DENSITY_THRESHOLD;
   if (densityThreshold !== DEFAULT_DENSITY_THRESHOLD && (densityThreshold <= 0 || densityThreshold >= 1)) {
     throw badRequest('densityThreshold must be between 0 and 1.');
@@ -167,7 +196,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       numResults,
       selectedLayers,
       sortIndexes,
-      body.ignoreBos,
+      ignoreBos,
       request.user,
       rankByPercentile,
     )) as ActivationAllBatchResponse;
@@ -207,7 +236,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
             selectedLayers,
             sortByIndexes: sortIndexes,
             sourceSet: sourceSetName,
-            ignoreBos: body.ignoreBos,
+            ignoreBos,
             numResults,
             densityThreshold,
           },
@@ -286,7 +315,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       numResults,
       selectedLayers,
       sortIndexes,
-      body.ignoreBos,
+      ignoreBos,
       request.user,
       rankByPercentile,
     )) as ActivationAllResponse;
@@ -446,7 +475,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
           userId: userIdForSearch,
           sourceSet: sourceSetName,
-          ignoreBos: body.ignoreBos,
+          ignoreBos,
           numResults,
           densityThreshold,
         },

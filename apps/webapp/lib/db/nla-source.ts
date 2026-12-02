@@ -1,3 +1,4 @@
+import { badRequest } from '@/lib/api-error';
 import { ComputeService } from '@prisma/client';
 import { computeFetch } from './compute-host';
 
@@ -14,10 +15,10 @@ export const nlaFetch = (
   modelId: string | undefined,
   nlaSourceId: string | undefined,
   path: string,
-  init: Omit<RequestInit, 'headers'> & { headers?: HeadersInit } = {},
+  init: Omit<RequestInit, 'headers'> & { headers?: HeadersInit; streaming?: boolean } = {},
 ) => {
   if (!modelId || !nlaSourceId) {
-    throw new Error(`NLA request needs both a model and a source (got model "${modelId}", source "${nlaSourceId}")`);
+    throw badRequest('Both modelId and nlaSourceId are required. See GET /api/nla/sources for valid pairs.');
   }
   return computeFetch({ service: ComputeService.NLA, modelId, nlaSourceId }, path, init);
 };

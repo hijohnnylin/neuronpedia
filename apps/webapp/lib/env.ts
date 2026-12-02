@@ -98,8 +98,8 @@ export const EMBEDDING_PROVIDER = EmbeddingProviderSchema.parse(process.env.EMBE
 // Support Servers
 //
 // Inference, graph and NLA hosts live in the ComputeHost table, not here --
-// register a local one with `make host-add`. Only their shared secrets are
-// config. Autointerp and sparsity are still single-server env vars.
+// register a local one with `make host-add`, or in development use a
+// USE_LOCALHOST_* flag below. Autointerp and sparsity are single-server env vars.
 
 // Inference Server
 // For local development: send all inference to one server and skip the ComputeHost table.
@@ -129,6 +129,9 @@ export const AUTOINTERP_SERVER = process.env.AUTOINTERP_SERVER || '';
 export const AUTOINTERP_SERVER_SECRET = process.env.AUTOINTERP_SERVER_SECRET || '';
 
 // Graph Server
+// Same as USE_LOCALHOST_INFERENCE, for graph. Ignored when NODE_ENV is production.
+export const USE_LOCALHOST_GRAPH = process.env.USE_LOCALHOST_GRAPH === 'true' && process.env.NODE_ENV !== 'production';
+export const LOCALHOST_GRAPH_HOST = process.env.LOCALHOST_GRAPH_HOST_OVERRIDE || 'http://127.0.0.1:5004';
 export const GRAPH_SERVER_SECRET = process.env.GRAPH_SERVER_SECRET || '';
 
 // Sparsity Server
@@ -137,6 +140,9 @@ export const SPARSITY_SERVER = process.env.SPARSITY_SERVER || 'http://localhost:
 export const SPARSITY_SERVER_SECRET = process.env.SPARSITY_SERVER_SECRET || '';
 
 // NLA Server
+// Same as USE_LOCALHOST_INFERENCE, for NLA. Ignored when NODE_ENV is production.
+export const USE_LOCALHOST_NLA = process.env.USE_LOCALHOST_NLA === 'true' && process.env.NODE_ENV !== 'production';
+export const LOCALHOST_NLA_HOST = process.env.LOCALHOST_NLA_HOST_OVERRIDE || 'http://127.0.0.1:5009';
 export const NLA_SERVER_SECRET = process.env.NLA_SERVER_SECRET || '';
 
 // Authentication Methods

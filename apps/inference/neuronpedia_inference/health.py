@@ -123,7 +123,7 @@ async def _run(model: LoadedModel, config: Config) -> HealthResponse:
     except TimeoutError:
         response.status = "unhealthy"
         response.error = f"probe forward pass did not finish in {PROBE_TIMEOUT_SECONDS:g}s"
-        logger.error("Health probe timed out after %gs", PROBE_TIMEOUT_SECONDS)
+        logger.warning("Health probe timed out after %gs", PROBE_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - the point is to report it, whatever it is
         response.status = "unhealthy"
         response.error = f"{type(exc).__name__}: {exc}"[:500]

@@ -940,7 +940,11 @@ export default function Subgraph() {
 
         input.node()?.focus();
 
+        // Enter saves and removes the input, and that also fires blur. Save only once.
+        let saved = false;
         function saveSupergroupLabel() {
+          if (saved) return;
+          saved = true;
           const idx = visState.subgraph?.supernodes.findIndex(([_, ...nodeIds]) =>
             nodeIds.every((id) => d.node.memberNodeIds?.includes(id)),
           );

@@ -5,6 +5,7 @@ import { BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from '@/components/sha
 import { getModelById, getModelByIdWithSourceSets } from '@/lib/db/model';
 import { getSourceRelease } from '@/lib/db/source';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
+import { parseJsonArrayParam, parseJsonStringArrayParam } from '@/lib/utils/json-query-param';
 import { getLayerNumAsStringFromSource, NEURONS_RELEASE } from '@/lib/utils/source';
 import { SourceReleaseWithRelations } from '@/prisma/generated/zod';
 import { Metadata } from 'next';
@@ -50,14 +51,15 @@ export async function generateMetadata(props: {
   const model = await getModelById(params.modelId);
   if (model) {
     if (searchParams?.q) {
+      const selectedLayers = parseJsonStringArrayParam(searchParams.selectedLayers);
       title = `🔍 ${searchParams.q}`;
       description =
         params.modelId.toUpperCase() +
         (searchParams?.sourceSet ? ` · ${searchParams.sourceSet.toUpperCase()}` : '') +
-        (searchParams?.selectedLayers && JSON.parse(searchParams?.selectedLayers).length > 0
-          ? ` · Layer${JSON.parse(searchParams?.selectedLayers).length !== 1 ? 's' : ''}${JSON.parse(
-              searchParams.selectedLayers,
-            ).map((l: string) => ` ${getLayerNumAsStringFromSource(l)}`)}`
+        (selectedLayers.length > 0
+          ? ` · Layer${selectedLayers.length !== 1 ? 's' : ''}${selectedLayers.map(
+              (l) => ` ${getLayerNumAsStringFromSource(l)}`,
+            )}`
           : ' · All Layers');
     }
   } else {
@@ -116,7 +118,15 @@ export default async function Page(props: {
               <BreadcrumbItem key={2}>Search via Inference</BreadcrumbItem>,
             ]}
           />
-          <SearchInferenceModelPane model={model} searchParams={searchParams} />
+          <SearchInferenceModelPane
+            model={model}
+            searchParams={{
+              ...searchParams,
+              // The pane calls JSON.parse on these. Pass only values that parse.
+              selectedLayers: JSON.stringify(parseJsonStringArrayParam(searchParams.selectedLayers)),
+              sortIndexes: JSON.stringify(parseJsonArrayParam(searchParams.sortIndexes)),
+            }}
+          />
         </div>
       );
     }

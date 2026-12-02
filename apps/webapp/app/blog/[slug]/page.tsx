@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/shadcn/ca
 import { ASSET_BASE_URL } from '@/lib/env';
 import { Metadata } from 'next';
 import Image from 'next/image';
+import { notFound } from 'next/navigation';
 import BlogSidebar from '../blog-sidebar';
 
 type Props = {
@@ -15,8 +16,11 @@ type Props = {
 };
 
 const getPageData = async (slug: string): Promise<{ meta: PostMetaData; content: any }> => {
-  const { meta, content } = await getPostBySlug(slug);
-  return { meta, content };
+  const post = await getPostBySlug(slug);
+  if (!post) {
+    notFound();
+  }
+  return { meta: post.meta, content: post.content };
 };
 
 export async function generateMetadata(props: Props): Promise<Metadata> {

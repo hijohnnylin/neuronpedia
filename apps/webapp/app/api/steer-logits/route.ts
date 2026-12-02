@@ -1,5 +1,5 @@
 import { getModelById } from '@/lib/db/model';
-import { SteerLogitsRequestSchema, steerLogits } from '@/lib/utils/graph';
+import { GraphBusyError, SteerLogitsRequestSchema, steerLogits } from '@/lib/utils/graph';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
 
@@ -229,18 +229,25 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     seed,
   } = validatedBody;
 
-  const response = await steerLogits(
-    modelId,
-    sourceSetName,
-    prompt,
-    features,
-    nTokens,
-    topK,
-    freezeAttention,
-    temperature,
-    presencePenalty,
-    seed,
-  );
-
-  return NextResponse.json(response);
+  try {
+    const response = await steerLogits(
+      modelId,
+      sourceSetName,
+      prompt,
+      features,
+      nTokens,
+      topK,
+      freezeAttention,
+      temperature,
+      presencePenalty,
+      seed,
+    );
+    return NextResponse.json(response);
+  } catch (error) {
+    // Capacity, not a fault: answer it here, since the wrapper reports every 5xx.
+    if (error instanceof GraphBusyError) {
+      return NextResponse.json({ error: error.message, message: error.message }, { status: 503 });
+    }
+    throw error;
+  }
 });

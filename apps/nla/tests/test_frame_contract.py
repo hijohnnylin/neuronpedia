@@ -32,6 +32,7 @@ from server import (
     ExplainProgressFrame,
     ExplainResult,
     NlaFrameSchema,
+    StreamErrorFrame,
 )
 
 # The exact keys each frame puts on the wire. Update only alongside the consumers listed in the
@@ -45,6 +46,7 @@ EXPECTED_KEYS = {
     DescribeProgressFrame: {"index", "text", "done"},
     ExplainMetaFrame: {"layer_index", "total", "prompt_length", "sampling"},
     ExplainProgressFrame: {"position", "text", "done"},
+    StreamErrorFrame: {"error"},
 }
 
 
@@ -81,6 +83,7 @@ def test_progress_frames_carry_no_description():
     assert "description" not in DescribeSamplingFrame.model_fields
     assert "done" not in DescribeSamplingFrame.model_fields
     assert "description" not in ExplainProgressFrame.model_fields
+    assert "description" not in StreamErrorFrame.model_fields
     assert "description" in DescriptionResult.model_fields
     assert "description" in ExplainResult.model_fields
 

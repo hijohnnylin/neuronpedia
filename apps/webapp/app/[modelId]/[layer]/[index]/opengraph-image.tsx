@@ -2,6 +2,7 @@
 /* eslint no-nested-ternary: 0 */
 /* eslint react/no-array-index-key: 0 */
 
+import { ApiError } from '@/lib/api-error';
 import { getNeuronOptimized } from '@/lib/db/neuron';
 import { getSourceSet } from '@/lib/db/source';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
@@ -10,9 +11,9 @@ import { makeActivationBackgroundColorWithDFA, replaceHtmlAnomalies } from '@/li
 import { applyNeuronDashboard, emptyNeuron, fetchNeuronDashboard } from '@/lib/utils/neuron-dashboards';
 import { getSourceSetNameFromSource, isNeuronInModelRange, isNeuronLayerSource } from '@/lib/utils/source';
 import { Activation } from '@prisma/client';
+import * as Sentry from '@sentry/nextjs';
 import { notFound } from 'next/navigation';
 import { ImageResponse } from 'next/og';
-import { NextResponse } from 'next/server';
 
 export const alt = 'Neuronpedia Feature Dashboard';
 export const size = {
@@ -25,6 +26,24 @@ export const contentType = 'image/png';
 // The image shows the top 3 activations.
 const IMAGE_ACTIVATIONS = 3;
 
+// The default OG font fails on Arabic-script text (satori Bidi ligature error), which breaks the response stream.
+const UNSUPPORTED_SCRIPT_REGEX =
+  /[\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u0780-\u07BF\u0870-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
+
+function ogText(str: string) {
+  return replaceHtmlAnomalies(str).replace(UNSUPPORTED_SCRIPT_REGEX, '?');
+}
+
+function makeFallbackImage(label: string) {
+  return new ImageResponse(
+    <div tw="flex flex-col w-[1200px] h-[630px] items-center justify-center bg-white text-slate-800">
+      <div tw="flex text-6xl font-bold uppercase">{label}</div>
+      <div tw="flex mt-6 text-4xl text-slate-500">Neuronpedia</div>
+    </div>,
+    { ...size },
+  );
+}
+
 export default async function Image({ params }: { params: { modelId: string; layer: string; index: string } }) {
   const user = await makeAuthedUserFromSessionOrReturnNull();
   const sourceSetName = getSourceSetNameFromSource(params.layer);
@@ -32,14 +51,23 @@ export default async function Image({ params }: { params: { modelId: string; lay
   if (!sourceSet) {
     notFound();
   }
-  // DFA picks its top activations from all of them by a different value, so it needs every row.
-  let currentNeuron = await getNeuronOptimized(
-    params.modelId,
-    params.layer,
-    params.index,
-    user,
-    sourceSet.showDfa ? undefined : IMAGE_ACTIVATIONS,
-  );
+  let currentNeuron: Awaited<ReturnType<typeof getNeuronOptimized>>;
+  try {
+    // DFA picks its top activations from all of them by a different value, so it needs every row.
+    currentNeuron = await getNeuronOptimized(
+      params.modelId,
+      params.layer,
+      params.index,
+      user,
+      sourceSet.showDfa ? undefined : IMAGE_ACTIVATIONS,
+    );
+  } catch (error) {
+    // Crawlers request stale or malformed URLs. A missing or private feature is a 404, not an error.
+    if (error instanceof ApiError && error.status === 404) {
+      notFound();
+    }
+    throw error;
+  }
   // A source set with file dashboards keeps stats and examples there, and its neurons may have no row.
   if (sourceSet.externalDashboardsUrl) {
     if (
@@ -144,11 +172,12 @@ export default async function Image({ params }: { params: { modelId: string; lay
     return isInMaxActBuffer;
   }
 
+  const fallbackLabel = ogText(`${currentNeuron.modelId} · ${currentNeuron.layer} · ${currentNeuron.index}`);
   if (currentNeuron.maxActApprox === 0) {
-    return NextResponse.json({ message: 'success' });
+    return makeFallbackImage(fallbackLabel);
   }
 
-  return new ImageResponse(
+  const dashboardImage = new ImageResponse(
     <div tw="flex relative flex-col min-w-[1200px] min-h-[630px] h-[630px] w-[1200px] max-h-[630px] max-w-[1200px] items-center px-8 justify-center bg-white">
       <div tw="flex flex-row text-4xl mb-5 w-full justify-between items-center text-slate-800">
         <div tw="flex flex-row uppercase">
@@ -189,23 +218,23 @@ export default async function Image({ params }: { params: { modelId: string; lay
                 <div tw="flex flex-row justify-between min-w-[200px] items-center" key={i}>
                   {ratio > 0.9 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#ff2727] bg-opacity-50">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.75 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#ff2727] bg-opacity-30">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.5 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#ff2727] bg-opacity-20">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.25 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#ff2727] bg-opacity-10">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#ff2727] bg-opacity-5">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   )}
                   <div>{currentNeuron?.neg_values[i].toFixed(2)}</div>
@@ -228,23 +257,23 @@ export default async function Image({ params }: { params: { modelId: string; lay
                 <div tw="flex flex-row min-w-[200px] justify-between items-center" key={i}>
                   {ratio > 0.9 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#10b981] bg-opacity-50">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.75 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#10b981] bg-opacity-30">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.5 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#10b981] bg-opacity-20">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : ratio > 0.25 ? (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#10b981] bg-opacity-10">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   ) : (
                     <pre tw="overflow-hidden max-w-[250px] rounded-md font-bold mr-5 my-[3px] px-2 py-1.5 bg-[#10b981] bg-opacity-5">
-                      {replaceHtmlAnomalies(s)}
+                      {ogText(s)}
                     </pre>
                   )}
                   <div>{currentNeuron?.pos_values[i].toFixed(2)}</div>
@@ -331,7 +360,7 @@ export default async function Image({ params }: { params: { modelId: string; lay
                           }}
                           key={tokenIndex}
                         >
-                          {replaceHtmlAnomalies(token).replaceAll('↵', ' ')}
+                          {ogText(token).replaceAll('↵', ' ')}
                         </pre>
                       </span>
                     );
@@ -371,7 +400,7 @@ export default async function Image({ params }: { params: { modelId: string; lay
                         }}
                         key={tokenIndex}
                       >
-                        {replaceHtmlAnomalies(token).replaceAll('↵', ' ')}
+                        {ogText(token).replaceAll('↵', ' ')}
                       </pre>
                     </span>
                   );
@@ -390,4 +419,12 @@ export default async function Image({ params }: { params: { modelId: string; lay
       ...size,
     },
   );
+  // ImageResponse renders lazily, so render errors surface mid-stream. Read it here to catch them.
+  try {
+    const png = await new Response(dashboardImage.body).arrayBuffer();
+    return new Response(png, { headers: dashboardImage.headers });
+  } catch (error) {
+    Sentry.captureException(error, { level: 'warning', tags: { route: 'opengraph-image' } });
+    return makeFallbackImage(fallbackLabel);
+  }
 }

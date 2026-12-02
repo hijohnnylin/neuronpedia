@@ -740,18 +740,19 @@ wheels = [
 
 [[package]]
 name = "interp-engine"
-version = "1.11.1"
+version = "1.14.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "accelerate" },
     { name = "einops" },
     { name = "numpy" },
     { name = "torch", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "sys_platform == 'linux'" },
     { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/42/fc720db65a1ecaa37d7e8b263ba320c7007b1409ead877aa156024b02f95/interp_engine-1.11.1.tar.gz", hash = "sha256:6aa298773c0007aa7dd034a44d01677e92f432c0a44c0bf6b2a8b8285bb99187", size = 927715, upload-time = "2026-09-18T20:01:01.326Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/13/ec/c2b01f6639f9cacf164efd15d88e5b414f52861efbc192513d074a7eb575/interp_engine-1.14.3.tar.gz", hash = "sha256:27f491a7a0280c9ad8f950a3274709daf2b5e9212383f6fe703fde22f51fb745", size = 1075128, upload-time = "2026-10-27T21:37:49.395Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/b9/fba4f333adbafe80298a25dba7507b6d5d998203b95c4746259794904d52/interp_engine-1.11.1-py3-none-any.whl", hash = "sha256:0086eefa6c4e55b7b291d255b6f77c71a93a8a5ebacfe670a8e576f16eef29ef", size = 466807, upload-time = "2026-09-18T20:00:59.623Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/c8/afafc842533a0dbc336d0a89edb8d15ef710cc3f8936ff02de854155088e/interp_engine-1.14.3-py3-none-any.whl", hash = "sha256:d016a2d5ae9378d91a7e7d18e3380120f03fd470eb5e275fb335f998a45aced5", size = 547910, upload-time = "2026-10-27T21:37:47.805Z" },
 ]
 
 [[package]]
@@ -1189,7 +1190,7 @@ requires-dist = [
     { name = "circuit-tracer", extras = ["interp-engine"], marker = "extra == 'circuit-tracer'", git = "https://github.com/decoderesearch/circuit-tracer.git?rev=405db9a5881ecb1591f28b1e25b7fb16baa9a75a" },
     { name = "fastapi", specifier = ">=0.115.12" },
     { name = "hf-transfer", specifier = ">=0.1.9,<0.2" },
-    { name = "interp-engine", specifier = "==1.11.1" },
+    { name = "interp-engine", specifier = "==1.14.3" },
     { name = "llamascopium", marker = "extra == 'crm'", git = "https://github.com/OpenMOSS/Language-Model-SAEs.git?rev=cfd202b18b22007f3a293670b7bbac972bd62093" },
     { name = "psutil", specifier = ">=7.0,<8" },
     { name = "pydantic", specifier = ">=2.11.4" },

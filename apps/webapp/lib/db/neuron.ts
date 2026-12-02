@@ -203,9 +203,10 @@ export const getNumFeaturesForSae = async (modelId: string, saeId: string, user:
   });
 };
 
+// `index` is a string column, but API callers send it as a number.
 export const getNeuronOnly = async (modelId: string, layer: string, index: string) =>
   prisma.neuron.findUnique({
-    where: { modelId_layer_index: { modelId, layer, index } },
+    where: { modelId_layer_index: { modelId, layer, index: String(index) } },
   });
 
 export const getNeuronOptimized = async (
