@@ -113,7 +113,7 @@ export const addNeuronsToList = async (
 };
 
 export const getListWithDetails = async (listId: string, user: AuthenticatedUser | null = null) => {
-  const list = (await prisma.list.findUniqueOrThrow({
+  const list = (await prisma.list.findUnique({
     where: {
       id: listId,
     },
@@ -139,7 +139,11 @@ export const getListWithDetails = async (listId: string, user: AuthenticatedUser
         },
       },
     },
-  })) as ListWithPartialRelations;
+  })) as ListWithPartialRelations | null;
+
+  if (!list) {
+    throw notFound('List not found.');
+  }
 
   // get the listsOnNeurons
   // Get total count first

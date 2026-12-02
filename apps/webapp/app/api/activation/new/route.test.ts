@@ -68,3 +68,17 @@ describe('POST /api/activation/new for a neuron with no Neuron row', () => {
     expect(mocks.getActivationForFeature).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/activation/new with a bad body', () => {
+  const postBody = (body: object) =>
+    POST(new NextRequest('http://localhost/api/activation/new', { method: 'POST', body: JSON.stringify(body) }));
+
+  it('returns 400 with the reason for missing custom text or an incomplete feature', async () => {
+    const noText = await postBody({ feature: { modelId: 'qwen3-32b', source: '2', index: '3' } });
+    expect(noText.status).toBe(400);
+    expect((await noText.json()).error).toBe('Missing custom text.');
+    const noIndex = await postBody({ feature: { modelId: 'qwen3-32b', source: '2' }, customText: 'hello' });
+    expect(noIndex.status).toBe(400);
+    expect((await noIndex.json()).error).toBe('Invalid feature.');
+  });
+});

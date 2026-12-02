@@ -1,3 +1,4 @@
+import { badRequest } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
 import { assertUserCanAccessModelAndSourceSet } from '@/lib/db/userCanAccess';
 import { getActivationForFeature } from '@/lib/utils/inference';
@@ -130,12 +131,12 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     neuron.layer = neuron.source;
   }
   if (!neuron.modelId || (!neuron.layer && !neuron.source) || !neuron.index) {
-    throw new Error('Invalid feature.');
+    throw badRequest('Invalid feature.');
   }
   // API callers send the index as a number, but the database and inference take a string.
   neuron.index = String(neuron.index);
   if (!body.customText) {
-    throw new Error('Missing custom text.');
+    throw badRequest('Missing custom text.');
   }
 
   const sourceSetName = getSourceSetNameFromSource(neuron.layer);
