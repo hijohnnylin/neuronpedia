@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import type { TokenizeResponse } from '@/lib/api/nla-types';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
@@ -6,6 +7,7 @@ import { MAX_COMPLETION_TOKENS, MAX_TEXT_LENGTH, NLA_ENABLE_THINKING } from '@/l
 import { OpenAIClientFactory } from '@/lib/openai-client';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
+import OpenAI from 'openai';
 
 // When true, assistant chat completions are produced via OpenRouter using the
 // model row's `openRouterId`. Tokenization and explanations always use the
@@ -27,6 +29,25 @@ const OPENROUTER_COMPLETION_EXCLUDED_MODEL_IDS = new Set<string>(['qwen2.5-1.5b-
 
 const shouldUseOpenRouterForCompletion = (modelId?: string): boolean =>
   USE_OPENROUTER_FOR_COMPLETION && !!modelId && !OPENROUTER_COMPLETION_EXCLUDED_MODEL_IDS.has(modelId);
+
+const OPENROUTER_UNAVAILABLE_MESSAGE = 'Text generation is temporarily unavailable. Please try again later.';
+
+/**
+ * Runs an OpenRouter request, turning "our account is out of credits" (HTTP 402) into a 503 the
+ * caller can act on. Without this the OpenAI SDK's APIError escapes as an opaque 500. The 503 is
+ * still reported to Sentry (see `api-error.ts`), with the original 402 kept as `cause`, because
+ * only a credit top-up fixes it.
+ */
+async function withOpenRouterErrors<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof OpenAI.APIError && error.status === 402) {
+      throw new ApiError(503, OPENROUTER_UNAVAILABLE_MESSAGE, { cause: error });
+    }
+    throw error;
+  }
+}
 
 // Tokenize on the NLA server. Prefer structured `messages` (the server applies
 // the model's real chat template and returns per-token spans); `text` is the
@@ -94,8 +115,8 @@ async function nonStreamingOpenRouterCompletion(args: {
     stream: false as const,
     // provider: { quantizations: ['bf16'] },
   };
-  const response = await client.chat.completions.create(
-    createParams as unknown as Parameters<typeof client.chat.completions.create>[0],
+  const response = await withOpenRouterErrors(() =>
+    client.chat.completions.create(createParams as unknown as Parameters<typeof client.chat.completions.create>[0]),
   );
   // The non-streaming SDK return type is `ChatCompletion`; widen here
   // because the union with the streaming variant doesn't narrow without
@@ -156,8 +177,10 @@ async function streamOpenRouterCompletion(args: {
     stream: true as const,
     // provider: { quantizations: ['bf16'] },
   };
-  const stream = await client.chat.completions.create(
-    createParams as unknown as Parameters<typeof client.chat.completions.create>[0] & { stream: true },
+  const stream = await withOpenRouterErrors(() =>
+    client.chat.completions.create(
+      createParams as unknown as Parameters<typeof client.chat.completions.create>[0] & { stream: true },
+    ),
   );
 
   const encoder = new TextEncoder();
@@ -334,6 +357,8 @@ async function streamOpenRouterCompletion(args: {
  *         description: Invalid request (missing messages, bad modelId, etc).
  *       429:
  *         description: Rate-limited. Default cap is 240 requests/hour per IP.
+ *       503:
+ *         description: Text generation is temporarily unavailable upstream. Retry later.
  */
 export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   const body = await request.json();

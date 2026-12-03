@@ -1045,6 +1045,17 @@ export default function NLAInputChat() {
         );
       }
 
+      if (res.status === 503) {
+        // Upstream generation is down (e.g. the OpenRouter account is out of
+        // credits). The route returns a message written for users.
+        const body = await res.json().catch(() => null);
+        throw new Error(
+          typeof body?.error === 'string'
+            ? body.error
+            : 'Text generation is temporarily unavailable. Please try again later.',
+        );
+      }
+
       if (!res.ok || !res.body) {
         const errText = await res.text().catch(() => '');
         throw new Error(`Chat error: ${res.status} ${errText}`);
