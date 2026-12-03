@@ -306,6 +306,38 @@ describe('computeFetch', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("fails over from a gateway's empty 404, which means the pod behind it is gone", async () => {
+    findMany.mockResolvedValue([host('https://a'), host('https://b')]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 404 }))
+      .mockResolvedValueOnce(ok());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await computeFetch(
+      { service: ComputeService.NLA, modelId: freshModel(), nlaSourceId: 's' },
+      '/tokenize',
+    );
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the server's own JSON 404 without trying the rest", async () => {
+    findMany.mockResolvedValue([host('https://a'), host('https://b')]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response('{"detail":"Not Found"}', { status: 404, headers: { 'content-type': 'application/json' } }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await computeFetch({ service: ComputeService.INFERENCE, modelId: freshModel() }, '/v1/x');
+
+    expect(res.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('abandons a host that hangs and fails over to the next', async () => {
     findMany.mockResolvedValue([host('https://a'), host('https://b')]);
     const fetchMock = vi

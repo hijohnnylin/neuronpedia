@@ -239,6 +239,19 @@ export async function resolveHost(target: ResolveTarget): Promise<string> {
  */
 const isHostFault = (status: number) => status >= 500 || status === 408 || status === 429;
 
+/**
+ * A 404 the host's own server never wrote.
+ *
+ * Every compute server is FastAPI, whose 404s (an unknown route, a missing
+ * resource) are JSON. A 404 with no JSON body comes from the gateway in front
+ * of it instead: RunPod's proxy answers that way for a pod that has been
+ * terminated or whose port is not up yet, without the request reaching any
+ * server. That says the host is gone, not that the request was wrong, so it
+ * fails over like a 5xx.
+ */
+const isGatewayNotFound = (res: Response) =>
+  res.status === 404 && !(res.headers.get('content-type') ?? '').includes('application/json');
+
 /** Aborts after `ms`, like AbortSignal.timeout, unless `clear()` runs first. */
 const headersDeadline = (ms: number) => {
   const controller = new AbortController();
@@ -252,8 +265,8 @@ const headersDeadline = (ms: number) => {
 /**
  * Fetch from a compute host, failing over across every candidate.
  *
- * A 2xx returns immediately. A 5xx, 408, 429 or a thrown error moves on to the
- * next host. Any other 4xx is the caller's fault and is returned as-is, since
+ * A 2xx returns immediately. A 5xx, 408, 429, a gateway's 404 (see
+ * isGatewayNotFound) or a thrown error moves on to the next host. Any other 4xx is the caller's fault and is returned as-is, since
  * no other host would answer differently.
  *
  * When every host has been tried, the last response is returned so the caller
@@ -309,7 +322,7 @@ export async function computeFetch(
         ...fetchInit,
         signal: callerSignal ? AbortSignal.any([callerSignal, attemptTimeout]) : attemptTimeout,
       }).finally(deadline.clear);
-      if (res.ok || !isHostFault(res.status)) {
+      if (res.ok || (!isHostFault(res.status) && !isGatewayNotFound(res))) {
         // eslint-disable-next-line no-await-in-loop
         await releaseLast();
         return res;

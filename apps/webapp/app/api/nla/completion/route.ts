@@ -1,4 +1,4 @@
-import { ApiError } from '@/lib/api-error';
+import { ApiError, upstreamError } from '@/lib/api-error';
 import type { TokenizeResponse } from '@/lib/api/nla-types';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
@@ -72,7 +72,9 @@ async function fetchNlaTokenize(args: {
   });
   if (!res.ok) {
     const errorText = await res.text();
-    throw new Error(`NLA tokenize error: ${res.status} - ${errorText}`);
+    // A 502 the caller can retry, not an opaque 500. The upstream detail stays
+    // in `cause`, which only Sentry sees.
+    throw upstreamError('NLA', new Error(`NLA tokenize error: ${res.status} - ${errorText}`));
   }
   return (await res.json()) as TokenizeResponse;
 }
