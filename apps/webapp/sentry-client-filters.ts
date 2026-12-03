@@ -5,13 +5,15 @@ import type { ErrorEvent, EventHint } from '@sentry/nextjs';
 // Must equal `applicationKey` in the withSentryConfig call in next.config.js.
 export const SENTRY_APPLICATION_KEY = 'neuronpedia-webapp';
 
-// Schemes of browser extension scripts.
+// Schemes of browser extension and automation scripts.
 export const DENY_URLS: RegExp[] = [
   /^chrome-extension:\/\//i,
   /^moz-extension:\/\//i,
   /^safari-extension:\/\//i,
   /^safari-web-extension:\/\//i,
   /^ms-browser-extension:\/\//i,
+  // Scripts that Puppeteer-based automation (for example chrome-devtools-mcp) evaluates in the page.
+  /^pptr:/i,
 ];
 
 // Messages that only come from code we do not own. Each string matches as a substring.
