@@ -3,6 +3,7 @@ import { ipAddress } from '@vercel/functions';
 import { kv } from '@vercel/kv';
 import { NextRequest, NextResponse } from 'next/server';
 import { API_KEY_HEADER_NAME, CONTACT_EMAIL_ADDRESS, ENABLE_RATE_LIMITER, HIGHER_LIMIT_API_TOKENS } from './lib/env';
+import { isImpossibleFeaturePath } from './lib/utils/impossible-feature-path';
 import { getLegacyModelIdRedirect } from './lib/utils/legacy-model-id';
 
 const RATE_LIMIT_WINDOW = '60 m';
@@ -147,6 +148,13 @@ export default async function middleware(request: NextRequest) {
   const legacyModelIdRedirect = getLegacyModelIdRedirect(request.nextUrl.pathname, request.nextUrl.searchParams);
   if (legacyModelIdRedirect) {
     return NextResponse.redirect(new URL(legacyModelIdRedirect, request.url));
+  }
+
+  if (isImpossibleFeaturePath(pathname)) {
+    return new NextResponse('Not found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain', 'X-Robots-Tag': 'noindex' },
+    });
   }
 
   if (!ENABLE_RATE_LIMITER) {

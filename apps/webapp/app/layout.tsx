@@ -6,13 +6,7 @@ import { Providers } from '@/components/provider/providers';
 import { TurnstileProvider } from '@/components/provider/turnstile-provider';
 import SimilarityMatrixModal from '@/components/similarity-matrix-modal';
 import Toast from '@/components/toast';
-import {
-  getExplanationModels,
-  getExplanationScoreModelTypes,
-  getExplanationScoreTypes,
-  getExplanationTypes,
-} from '@/lib/db/explanation-type';
-import { getGlobalSourceReleases } from '@/lib/db/source';
+import { getGlobalCatalog } from '@/lib/db/global-catalog';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
 import {
   CLOUDFLARE_TURNSTILE_SITEKEY,
@@ -28,7 +22,6 @@ import { getServerSession } from 'next-auth/next';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import FeatureModal from '../components/feature-modal';
-import { getGlobalModels } from '../lib/db/model';
 import { authOptions } from './api/auth/[...nextauth]/authOptions';
 import { inter } from './fonts';
 import Footer from './footer';
@@ -84,15 +77,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions);
   const user = await makeAuthedUserFromSessionOrReturnNull(session);
-  const [models, explanationTypes, explanationModels, releases, explanationScoreTypes, explanationScoreModelTypes] =
-    await Promise.all([
-      getGlobalModels(user || undefined),
-      getExplanationTypes(),
-      getExplanationModels(),
-      getGlobalSourceReleases(user || undefined),
-      getExplanationScoreTypes(),
-      getExplanationScoreModelTypes(),
-    ]);
+  const { models, explanationTypes, explanationModels, releases, explanationScoreTypes, explanationScoreModelTypes } =
+    await getGlobalCatalog(user);
 
   const initialModels = formatToGlobalModels(models);
   const headersList = await headers();
