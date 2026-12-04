@@ -60,6 +60,11 @@ and prod auth, so a fresh browser profile has no session and anything gated rend
 while the data underneath changes on its own. Because `--isolated` keeps no profile, a flow that
 needs a signed-in user needs one created per session, or a `--storage-state` file.
 
+**Check every UI change at mobile size as well as desktop.** Look at the changed page at 375px wide
+and at a desktop width such as 1280px. At 375px, check that the page does not scroll sideways, that
+text and controls are not cut off or overlapping, and that anything revealed on hover can also be
+reached by tapping. With the Playwright MCP server, `browser_resize` sets the viewport.
+
 Dev builds compile on first request, so a cold page here can take ten seconds before the first byte
 and the homepage is a couple of megabytes of HTML. The 60s navigation default absorbs that, but poll
 for the element you care about — a snapshot, or an evaluate loop — rather than sleeping a fixed
