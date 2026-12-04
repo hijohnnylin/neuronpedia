@@ -36,12 +36,12 @@ export const removeUserSecret = async (username: string, type: UserSecretType) =
   if (type === UserSecretType.NEURONPEDIA) {
     throw new Error('Cannot remove neuronpedia secret');
   }
-  return prisma.userSecret.delete({
+  // deleteMany rather than delete: clearing a key that is already gone (never set, removed in another tab, or a
+  // double submit) should be a no-op, not a P2025 "Record to delete does not exist" 500.
+  return prisma.userSecret.deleteMany({
     where: {
-      username_type: {
-        username,
-        type,
-      },
+      username,
+      type,
     },
   });
 };
