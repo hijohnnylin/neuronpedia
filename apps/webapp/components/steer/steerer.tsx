@@ -382,6 +382,14 @@ export default function Steerer({
       );
       return;
     }
+    if (
+      selectedFeatures.some(
+        (f) => f.modelId === feature.modelId && f.layer === feature.layer && f.index === feature.index,
+      )
+    ) {
+      alert('This feature is already selected. To change how much it steers, change its strength in the list.');
+      return;
+    }
     setSelectedFeatures((prevSelectedFeatures) => [...prevSelectedFeatures, feature]);
   }
 

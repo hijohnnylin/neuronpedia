@@ -20,6 +20,8 @@ import {
   ASSISTANT_AXIS_ID,
   ChatMessage,
   ERROR_STEER_MAX_PROMPT_CHARS,
+  removeRepeatedFeatures,
+  repeatedFeatureMessage,
   STEER_FREQUENCY_PENALTY,
   STEER_FREQUENCY_PENALTY_MAX,
   STEER_FREQUENCY_PENALTY_MIN,
@@ -733,6 +735,11 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
   try {
     const body = await steerSchema.validate(bodyJson);
+    const { features, conflict } = removeRepeatedFeatures(body.features);
+    if (conflict) {
+      return NextResponse.json({ message: repeatedFeatureMessage(conflict) }, { status: 400 });
+    }
+    body.features = features;
 
     const { modelId } = body;
     const limit = request.headers.get('x-limit-remaining');

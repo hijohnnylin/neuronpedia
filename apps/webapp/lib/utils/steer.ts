@@ -94,6 +94,31 @@ export type SteerFeature = {
   neuron?: NeuronPartial;
 };
 
+/** The features with exact repeats removed, so a repeat steers as one copy. `conflict` is the first
+ * feature listed again at another strength, which the caller must refuse: we cannot know if both
+ * copies were meant to add up. */
+export function removeRepeatedFeatures<T extends Pick<SteerFeature, 'modelId' | 'layer' | 'index' | 'strength'>>(
+  features: T[],
+): { features: T[]; conflict: T | null } {
+  const strengths = new Map<string, number>();
+  const kept: T[] = [];
+  for (const feature of features) {
+    const key = JSON.stringify([feature.modelId, feature.layer, feature.index]);
+    const strength = strengths.get(key);
+    if (strength === undefined) {
+      strengths.set(key, feature.strength);
+      kept.push(feature);
+    } else if (strength !== feature.strength) {
+      return { features: kept, conflict: feature };
+    }
+  }
+  return { features: kept, conflict: null };
+}
+
+export function repeatedFeatureMessage(feature: Pick<SteerFeature, 'modelId' | 'layer' | 'index'>) {
+  return `Feature ${feature.modelId}/${feature.layer}/${feature.index} is listed more than once with different strengths. List it once, with the strength you want.`;
+}
+
 export type PromptPreset = { name: string; prompt: string };
 export type FeaturePreset = {
   name: string;

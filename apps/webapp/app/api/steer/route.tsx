@@ -6,6 +6,8 @@ import { ERROR_NOT_FOUND_MESSAGE } from '@/lib/db/userCanAccess';
 import { DEMO_MODE, NEXT_PUBLIC_URL } from '@/lib/env';
 import { InferenceServerError, steerCompletion } from '@/lib/utils/inference';
 import {
+  removeRepeatedFeatures,
+  repeatedFeatureMessage,
   STEER_COMPLETION_VERSION,
   STEER_FREQUENCY_PENALTY,
   STEER_FREQUENCY_PENALTY_MAX,
@@ -395,6 +397,11 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
   try {
     const body = await steerSchema.validate(bodyJson);
+    const { features, conflict } = removeRepeatedFeatures(body.features);
+    if (conflict) {
+      return NextResponse.json({ message: repeatedFeatureMessage(conflict) }, { status: 400 });
+    }
+    body.features = features;
     const limit = request.headers.get('x-limit-remaining');
     let toReturnResult: SteerResult = {
       [SteerOutputType.STEERED]: null,
