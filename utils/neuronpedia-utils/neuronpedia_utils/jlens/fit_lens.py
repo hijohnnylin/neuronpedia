@@ -318,7 +318,7 @@ class ConvergenceTracker:
             value = float(row["mean_rel_change"])
             if not math.isnan(value):  # the first prompt has no Δmean
                 self._note(int(row["n_done"]), value)
-        print(f"Resuming convergence log: {len(rows)} earlier prompts in {csv_path}")
+        print(f"Resuming convergence log: {len(self._seen_prompt_idxs)} earlier prompts in {csv_path}")
         return True
 
     def _note(self, n_done: int, mean_rel_change: float) -> None:
