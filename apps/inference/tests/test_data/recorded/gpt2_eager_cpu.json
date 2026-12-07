@@ -259,6 +259,7 @@
     "vocab_size": 50257
    },
    "meta": {
+    "final_layer_stream_reduce": null,
     "kind": "meta",
     "layers_by_type": {
      "JACOBIAN_LENS": [
@@ -296,6 +297,7 @@
     "prepend_bos": true,
     "prompt_len": 6,
     "reuse_len": 0,
+    "stream_reduce": null,
     "temperature": 0.0,
     "top_n": 5,
     "types": [
@@ -3594,6 +3596,7 @@
     "vocab_size": 50257
    },
    "meta": {
+    "final_layer_stream_reduce": null,
     "kind": "meta",
     "layers_by_type": {
      "JACOBIAN_LENS": [
@@ -3617,6 +3620,7 @@
     "prepend_bos": true,
     "prompt_len": 6,
     "reuse_len": 0,
+    "stream_reduce": null,
     "temperature": 0.0,
     "top_n": 5,
     "types": [
@@ -5339,6 +5343,7 @@
     "vocab_size": 50257
    },
    "meta": {
+    "final_layer_stream_reduce": null,
     "kind": "meta",
     "layers_by_type": {
      "LOGIT_LENS": [
@@ -5362,6 +5367,7 @@
     "prepend_bos": true,
     "prompt_len": 6,
     "reuse_len": 0,
+    "stream_reduce": null,
     "temperature": 0.0,
     "top_n": 5,
     "types": [
@@ -7084,6 +7090,7 @@
     "vocab_size": 50257
    },
    "meta": {
+    "final_layer_stream_reduce": null,
     "kind": "meta",
     "layers_by_type": {
      "LOGIT_LENS": [
@@ -7107,6 +7114,7 @@
     "prepend_bos": true,
     "prompt_len": 6,
     "reuse_len": 0,
+    "stream_reduce": null,
     "temperature": 0.0,
     "top_n": 5,
     "types": [
