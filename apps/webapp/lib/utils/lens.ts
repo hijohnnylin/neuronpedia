@@ -271,6 +271,13 @@ export interface LensMetaMessage {
   // Layers the server's oracle lens reads. Empty (or absent, on older servers
   // and stored runs) when the server has no oracle.
   oracle_layers?: number[];
+  // How a multi-stream residual (DeepSeek-V4) is collapsed before the read-out,
+  // e.g. "mean". Absent on single-stream models, older servers and stored runs.
+  stream_reduce?: string;
+  // The reduction at the last layer when it differs from `stream_reduce`: "head"
+  // is the model's own output head, so the last layer reads what the model
+  // decodes. Absent when the last layer uses `stream_reduce` too.
+  final_layer_stream_reduce?: string;
 }
 
 // One per token position: the token plus its per-type lens slices.

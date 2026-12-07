@@ -1467,7 +1467,7 @@ wheels = [
 
 [[package]]
 name = "interp-engine"
-version = "1.14.3"
+version = "1.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "accelerate" },
@@ -1478,9 +1478,9 @@ dependencies = [
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
     { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/ec/c2b01f6639f9cacf164efd15d88e5b414f52861efbc192513d074a7eb575/interp_engine-1.14.3.tar.gz", hash = "sha256:27f491a7a0280c9ad8f950a3274709daf2b5e9212383f6fe703fde22f51fb745", size = 1075128, upload-time = "2026-10-27T21:37:49.395Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/a3/b6ba193e8709fd44d185986eef5998809a493023c59919a2f2ee4cc2de78/interp_engine-1.15.0.tar.gz", hash = "sha256:09bdaf308e095ae1fb81def4abda0227b4dd864373a8e16597ddced17b9dc36b", size = 1082032, upload-time = "2026-12-07T21:21:01.623Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9e/c8/afafc842533a0dbc336d0a89edb8d15ef710cc3f8936ff02de854155088e/interp_engine-1.14.3-py3-none-any.whl", hash = "sha256:d016a2d5ae9378d91a7e7d18e3380120f03fd470eb5e275fb335f998a45aced5", size = 547910, upload-time = "2026-10-27T21:37:47.805Z" },
+    { url = "https://files.pythonhosted.org/packages/98/56/40bbb232d699323505fca751e163fb3cd8602d10529d32f5eb4507f9510b/interp_engine-1.15.0-py3-none-any.whl", hash = "sha256:514193a4b2d721be5b7dc2dab2003a6f2010e94e2ae6eedd25718482c101cede", size = 552745, upload-time = "2026-12-07T21:20:59.655Z" },
 ]
 
 [package.optional-dependencies]
@@ -2066,7 +2066,7 @@ requires-dist = [
     { name = "hf-transfer", specifier = ">=0.1.9,<0.2" },
     { name = "huggingface", specifier = ">=0.0.1,<0.0.2" },
     { name = "huggingface-hub", specifier = ">=1.0" },
-    { name = "interp-engine", extras = ["vllm", "quant"], specifier = "==1.14.3" },
+    { name = "interp-engine", extras = ["vllm", "quant"], specifier = "==1.15.0" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pandas", specifier = ">=2.2.2,<3" },
     { name = "psutil", specifier = ">=5.9.8,<6" },

@@ -2,6 +2,7 @@
 
 import * as Slider from '@radix-ui/react-slider';
 import { HelpCircle } from 'lucide-react';
+import { ReactNode } from 'react';
 import CustomTooltip from '../custom-tooltip';
 
 type Props = {
@@ -34,6 +35,7 @@ function LabeledSlider({
   disabled,
   onChange,
   format,
+  help,
 }: {
   label: string;
   value: number;
@@ -43,10 +45,29 @@ function LabeledSlider({
   disabled: boolean;
   onChange: (v: number) => void;
   format: (v: number) => string;
+  help?: ReactNode;
 }) {
   return (
     <div className="flex flex-1 flex-col gap-y-2">
-      <span className="text-[10px] font-medium uppercase text-slate-500">{label}</span>
+      <span className="flex items-center gap-x-1 text-[10px] font-medium uppercase text-slate-500">
+        {label}
+        {help && (
+          <CustomTooltip
+            minMargin
+            trigger={
+              <button
+                type="button"
+                aria-label={`About ${label.toLowerCase()}`}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <HelpCircle className="h-3 w-3" />
+              </button>
+            }
+          >
+            {help}
+          </CustomTooltip>
+        )}
+      </span>
       <Slider.Root
         value={[value]}
         min={min}
@@ -98,6 +119,13 @@ export default function JlensAdvanced({
           disabled={isBusy}
           onChange={(v) => setTemperature(Math.round(v * 10) / 10)}
           format={(v) => v.toFixed(1)}
+          help={
+            <>
+              0 is greedy decoding: the model always picks its most likely next token. Runs aren&apos;t guaranteed to be
+              bit-identical, though. Our servers batch concurrent requests, which slightly changes the numerics, so when
+              two tokens are nearly tied the choice can differ between runs.
+            </>
+          }
         />
         {showCompletionTokens && (
           <LabeledSlider

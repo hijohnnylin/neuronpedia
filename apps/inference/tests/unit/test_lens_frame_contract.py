@@ -42,6 +42,8 @@ EXPECTED_KEYS: dict[type, set[str]] = {
         "prepend_bos",
         "reuse_len",
         "oracle_layers",
+        "stream_reduce",
+        "final_layer_stream_reduce",
     },
     LensPromptToken: {
         "position",

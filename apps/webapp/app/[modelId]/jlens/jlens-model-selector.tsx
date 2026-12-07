@@ -142,6 +142,8 @@ interface ModelLensInfo {
   quantization?: string;
   kvCache?: string;
   maxLength: number;
+  // A caveat about how the lenses read this model, shown at the end of the hover.
+  note?: string;
 }
 
 // The revision with the J++ lenses for Gemma 3 12B and Llama 3.1 8B IT.
@@ -172,6 +174,7 @@ const MODEL_LENS_INFO: Record<string, ModelLensInfo> = {
     hfModelId: 'deepseek-ai/DeepSeek-V4-Flash',
     jlensPath: 'deepseek-v4-flash/jlens/NeelNanda-pile-10k/deepseek-v4-flash_jacobian_lens_cblank.pt',
     jppPath: 'deepseek-v4-flash/jpp/Salesforce-wikitext/DeepSeek-V4-Flash_jpp_lens.pt',
+    note: "DeepSeek-V4 carries 4 residual streams. Up to L41 every lens reads the mean of the streams, the space the lenses were fitted in. At the last layer (L42) the read-out goes through the model's own output head, which combines the streams with learned per-token weights, so its top-1 is the model's own prediction.",
     quantization: 'fp8',
     kvCache: 'fp8',
     maxLength: 2048,
@@ -310,6 +313,11 @@ function ModelLensInfoContent({ modelId, info }: { modelId: string; info: ModelL
           </li>
         </ul>
       </div>
+      {info.note && (
+        <p>
+          <strong>Note:</strong> {info.note}
+        </p>
+      )}
     </div>
   );
 }

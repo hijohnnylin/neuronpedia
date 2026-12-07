@@ -64,7 +64,9 @@ dependencies = [
   # 1.14.1: a tool call is tokenized as a turn's content, not its header.
   # 1.14.2: value and k_norm are KV-head wide.
   # 1.14.3: a steer at a tensor-parallel-sharded point is cut to each rank's slice.
-  "interp-engine[vllm,quant]==1.14.3",
+  # 1.15.0: final_stream_reduce="head" reads a hyper-connection trunk's last layer (DeepSeek-V4)
+  # through the model's own stream-collapse head, so the lens's last layer is the model's output.
+  "interp-engine[vllm,quant]==1.15.0",
 ]
 
 [dependency-groups]

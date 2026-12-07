@@ -122,6 +122,8 @@ const lensPromptRequestSchema = yup.object({
  *
  *       _Advanced:_ instead of `prompt`/`chat` you may supply `inputTokenIds` to read out over an exact, pre-tokenized sequence verbatim (no tokenization and no generation). This is intended for faithfully reproducing a previous run's read-outs — e.g. re-running with a different `filterNonWordTokens` setting — by feeding back the token `id` values returned on each `token` message. Most callers should ignore this field.
  *
+ *       **Multi-stream models (DeepSeek-V4):** these carry several residual streams per layer. Before the last layer, every lens type, the logit lens included, reads out from the mean of the streams (reported as `stream_reduce` on the `meta` message), the space the lenses were fitted in. At the last layer the read-out goes through the model's own output head, which combines the streams with learned per-token weights (reported as `final_layer_stream_reduce: "head"`), so its top-1 is the model's own prediction.
+ *
  *       **Response format:** By default (`stream: true`) the endpoint responds with `Content-Type: application/x-ndjson` and streams one JSON object per line: a `meta` message describing the run, one `token` message per sequence position (prompt tokens then generated tokens), and finally a `done` message. If an error occurs mid-stream, an `error` message is emitted instead. Set `stream: false` to instead receive a single JSON object `{ meta, tokens, done }` once the run completes.
  *     tags:
  *       - Jacobian Lens
@@ -204,7 +206,7 @@ const lensPromptRequestSchema = yup.object({
  *                 default: 8
  *               temperature:
  *                 type: number
- *                 description: Sampling temperature for generated tokens. 0 = greedy (argmax).
+ *                 description: Sampling temperature for generated tokens. 0 = greedy (argmax). Greedy runs are not guaranteed to be bit-identical, because the server batches concurrent requests, which slightly changes the numerics, so when two tokens are nearly tied the choice can differ between runs.
  *                 minimum: 0
  *                 maximum: 2
  *                 default: 0

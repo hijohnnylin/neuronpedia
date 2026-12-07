@@ -109,6 +109,26 @@ J_BAR_LENS_KINDS: dict[LensType, LensKind] = {
 }
 
 
+async def _final_stream_reduce(model, residual: LensResidualSpec) -> str | None:
+    """``"head"`` where the read-out should end on the model's own stream-collapse head, else ``None``.
+
+    Only a multi-stream trunk reduces its residual at all, and only one whose head the engine can
+    apply gets the override: every earlier layer keeps the fitted lens's reduction, so the lenses
+    stay in the space they were fitted in, while the last layer reads what the model decodes.
+    """
+    if not residual.reduces:
+        return None
+    from interp_engine.stream_head import find_stream_head
+
+    probe = getattr(model, "stream_head", None)
+    if probe is not None:
+        head = await probe()
+    else:
+        hf_model = getattr(model, "hf_model", None)
+        head = find_stream_head(hf_model) if hf_model is not None else None
+    return "head" if head is not None else None
+
+
 def _declared_residual(lenses: Mapping[LensType, LoadedJacobianLens]) -> LensResidualSpec | None:
     """The residual the request's lenses declare, else the first loaded lens's.
 
@@ -179,6 +199,14 @@ class LensMetaMessage(PublicFrameSchema):
     reuse_len: int = 0
     # The layers `/v1/lens/oracle` reads on this server; empty when it has no oracle lens.
     oracle_layers: list[int] = []
+    # How a multi-stream residual (DeepSeek-V4's hyper-connections) is collapsed before every
+    # lens's read-out, e.g. "mean": the reduction the fitted lens declares. Null on single-stream
+    # models.
+    stream_reduce: str | None = None
+    # The reduction at the last layer when it differs from `stream_reduce`: "head" is the model's
+    # own stream-collapse head, which weights the streams per token, so the last layer reads the
+    # vector the model decodes. Null when the last layer uses `stream_reduce` too.
+    final_layer_stream_reduce: str | None = None
 
 
 class LensPromptToken(PublicFrameSchema):
@@ -1031,6 +1059,7 @@ async def _build_messages(
 
     from neuronpedia_inference.endpoints.lens.oracle import OracleStore
 
+    final_stream_reduce = await _final_stream_reduce(model, residual)
     yield LensMetaMessage(
         oracle_layers=list(OracleStore.layers()),
         model=request.model,
@@ -1042,6 +1071,8 @@ async def _build_messages(
         temperature=request.temperature,
         prepend_bos=request.prepend_bos,
         reuse_len=reuse_len,
+        stream_reduce=residual.stream_reduce if residual.reduces else None,
+        final_layer_stream_reduce=final_stream_reduce,
     )
 
     # Emit the chat-formatted prompt tokens up-front, before running any
@@ -1126,6 +1157,7 @@ async def _build_messages(
             skip_before=reuse_len,
             stream_reduce=residual.stream_reduce,
             stream_index=residual.stream_index,
+            final_stream_reduce=final_stream_reduce,
             jacobians=jacobians,
             softcap=softcap,
         ):
@@ -1263,6 +1295,7 @@ def warmup_lens() -> None:
         ]
 
         async def _read() -> None:
+            final_stream_reduce = await _final_stream_reduce(model, residual)
             async for _ in model.generate_with_lens(
                 token_ids,
                 lenses,
@@ -1270,6 +1303,7 @@ def warmup_lens() -> None:
                 top_n=1,
                 stream_reduce=residual.stream_reduce,
                 stream_index=residual.stream_index,
+                final_stream_reduce=final_stream_reduce,
                 jacobians=lens.placed_jacobians(),
             ):
                 pass
