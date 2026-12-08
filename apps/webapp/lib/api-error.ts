@@ -25,13 +25,20 @@ const SERVER_FAULT_MESSAGE = 'Something went wrong on our end. The error has bee
 
 const INFERENCE_CALLER_STATUSES = new Set([400, 429, 503]);
 
+// What an inference pod that predates `Retry-After` says when no slot came free in time.
+const LEGACY_SLOT_TIMEOUT_MESSAGE = /timed out waiting for a slot/i;
+
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string, options?: { cause?: unknown }) {
+  /** Sent as `Retry-After`. Set on a capacity refusal, which is also what keeps it out of Sentry. */
+  readonly retryAfterSeconds?: number;
+
+  constructor(status: number, message: string, options?: { cause?: unknown; retryAfterSeconds?: number }) {
     super(message, options);
     this.name = 'ApiError';
     this.status = status;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 }
 
@@ -49,6 +56,32 @@ export const notFound = (message: string) => new ApiError(404, message);
  */
 export const upstreamError = (serviceName: string, cause?: unknown) =>
   new ApiError(502, `The ${serviceName} service is unavailable. Please try again shortly.`, { cause });
+
+/**
+ * A 503 that means "at capacity, retry shortly", rather than that something broke.
+ *
+ * These are expected whenever one client outpaces a pod, so reporting them would bury the real
+ * faults: a sustained burst from a single API user was enough to make the inference deadline the
+ * top issue. The marker is a `Retry-After`, which inference sends only with a capacity refusal
+ * and which `inferenceBusyError` sets for our own deadline; an OOM or a timeout inside a handler
+ * comes without one and is still reported.
+ */
+function isCapacityRefusal(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 503 && error.retryAfterSeconds !== undefined;
+  }
+  if (error instanceof InferenceServerError && error.status === 503) {
+    return error.retryAfterSeconds !== undefined || LEGACY_SLOT_TIMEOUT_MESSAGE.test(error.message);
+  }
+  return false;
+}
+
+function retryAfterOf(error: unknown): number | undefined {
+  if (error instanceof ApiError || error instanceof InferenceServerError) {
+    return error.retryAfterSeconds;
+  }
+  return undefined;
+}
 
 function classify(error: unknown): { status: number; message: string } {
   if (error instanceof ApiError) {
@@ -70,14 +103,21 @@ function classify(error: unknown): { status: number; message: string } {
 
 export function toErrorResponse(error: unknown, request?: NextRequest): NextResponse {
   const { status, message } = classify(error);
+  const route = request ? `${request.method} ${request.nextUrl.pathname}` : 'api';
 
-  if (status >= 500) {
-    const route = request ? `${request.method} ${request.nextUrl.pathname}` : 'api';
+  if (status >= 500 && isCapacityRefusal(error)) {
+    console.warn(`${route} -> ${status} (at capacity): ${message}`);
+  } else if (status >= 500) {
     console.error(`${route} -> ${status}`, error);
     Sentry.captureException(error, request ? { tags: { route: request.nextUrl.pathname } } : undefined);
   }
 
+  // Only passed on where the status is too: a 500 we made of an upstream error says nothing
+  // about when to retry.
+  const retryAfter = status === 429 || status === 503 ? retryAfterOf(error) : undefined;
+  const headers = retryAfter !== undefined ? { 'Retry-After': String(retryAfter) } : undefined;
+
   // v1 answers with `error` on 49 routes and `message` on 35, and the frontend reads whichever
   // its author happened to pick. Emitting both keeps every existing reader working; v2 picks one.
-  return NextResponse.json({ error: message, message }, { status });
+  return NextResponse.json({ error: message, message }, { status, headers });
 }

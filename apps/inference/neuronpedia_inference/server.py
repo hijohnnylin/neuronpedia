@@ -101,8 +101,10 @@ from neuronpedia_inference.sae_cache import sae_cache
 from neuronpedia_inference.sae_manager import SAEManager  # noqa: F401
 from neuronpedia_inference.schemas import HealthResponse
 from neuronpedia_inference.shared import (  # noqa: F401
+    RETRY_AFTER_SECONDS,
     STR_TO_DTYPE,
     Model,
+    QueueFull,
     RecoverableOutOfMemory,
     RequestBusy,
     RequestTooLarge,
@@ -852,7 +854,7 @@ if args.sentry_dsn:
         before_send_transaction=scrub_sentry_event,
         # Client mistakes and capacity refusals are not bugs. They are answered as 4xx/503 by the
         # handlers below; this also drops one that is logged with exc_info.
-        ignore_errors=[UserInputError, RequestTooLarge, RequestBusy, SlotTimeout],
+        ignore_errors=[UserInputError, RequestTooLarge, RequestBusy, SlotTimeout, QueueFull],
     )
     # Which model and SAEs a pod serves is a property of that pod, not a deploy target, so it
     # belongs on a tag. Putting it in `environment` (as this used to) makes every new source set
@@ -1551,11 +1553,30 @@ async def recoverable_oom_handler(request: Request, exc: RecoverableOutOfMemory)
     return JSONResponse(status_code=503, content={"error": str(exc)})
 
 
+def capacity_response(exc: Exception) -> JSONResponse:
+    """The 503 for "at capacity, back off and retry": the ``Retry-After`` header is what marks it.
+
+    The webapp tells these apart from a 503 that is a real fault (an OOM, a timeout inside a
+    handler) by that header, and keeps them out of Sentry; so only capacity refusals send it.
+    """
+    return JSONResponse(
+        status_code=503,
+        content={"error": str(exc)},
+        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+    )
+
+
 @app.exception_handler(SlotTimeout)
 async def slot_timeout_handler(request: Request, exc: SlotTimeout):  # noqa: ARG001
     """Waited too long for a slot or for memory: overloaded, so 503 (retryable) not 500."""
     logger.warning("[LIMITER] %s", exc)
-    return JSONResponse(status_code=503, content={"error": str(exc)})
+    return capacity_response(exc)
+
+
+@app.exception_handler(QueueFull)
+async def queue_full_handler(request: Request, exc: QueueFull):  # noqa: ARG001
+    """Too many requests already waiting: refused at once rather than queued, as a 503."""
+    return capacity_response(exc)
 
 
 @app.exception_handler(TimeoutError)

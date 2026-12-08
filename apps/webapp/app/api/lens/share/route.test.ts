@@ -33,7 +33,6 @@ vi.mock('@aws-sdk/client-s3', () => ({
   },
 }));
 
-// eslint-disable-next-line import/first
 import { POST } from './route';
 
 const MODEL = 'qwen3.6-27b';

@@ -1,5 +1,6 @@
 import gzip
 import json
+import logging
 import os
 from typing import List, Optional
 
@@ -9,6 +10,8 @@ from neuronpedia.requests.base_request import NPRequest
 from requests import Response
 
 UPLOAD_FILE_SIZE_LIMIT_BYTES = 100 * 1024 * 1024  # 100MB
+
+logger = logging.getLogger("neuronpedia")
 
 
 class GraphRequest(NPRequest):
@@ -78,22 +81,18 @@ class GraphRequest(NPRequest):
 
         # if either are missing, raise error
         if not url or not put_request_id:
-            raise ValueError(
-                "Failed to get url or putRequestId from response. Response: {response}"
-            )
+            raise ValueError(f"Failed to get url or putRequestId from response. Response: {response}")
 
-        print("Upload progress - received signed put request.")
+        logger.info("Upload progress - received signed put request.")
 
         # upload the file
-        response = requests.put(
-            url, data=json_str_gzip, headers={"Content-Encoding": "gzip"}
-        )
+        response = requests.put(url, data=json_str_gzip, headers={"Content-Encoding": "gzip"}, timeout=self.timeout)
 
         # check the response is 200
         if response.status_code != 200:
             raise ValueError(f"Failed to upload file to S3. Response: {response.text}")
 
-        print("Upload progress - uploaded file to S3.")
+        logger.info("Upload progress - uploaded file to S3.")
 
         # now persist it to the database
         response = self.send_request(
@@ -102,9 +101,7 @@ class GraphRequest(NPRequest):
             json={"putRequestId": put_request_id},
         )
 
-        print(
-            f"Upload to Neuronpedia complete!\nView the graph at the following URL:\n{response['url']}"
-        )
+        logger.info("Upload to Neuronpedia complete! View the graph at %s", response["url"])
 
         graph_metadata = self.get(model_id, slug)
 
@@ -133,9 +130,7 @@ class GraphRequest(NPRequest):
             raise FileNotFoundError(f"File not found at path: {filepath}")
 
         if os.path.getsize(filepath) > UPLOAD_FILE_SIZE_LIMIT_BYTES:
-            raise ValueError(
-                f"File size exceeds the limit of {UPLOAD_FILE_SIZE_LIMIT_BYTES / 1024 / 1024} megabytes"
-            )
+            raise ValueError(f"File size exceeds the limit of {UPLOAD_FILE_SIZE_LIMIT_BYTES / 1024 / 1024} megabytes")
 
         # if not json, raise error
         if not filepath.endswith(".json"):

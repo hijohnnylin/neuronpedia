@@ -10,9 +10,36 @@
 export class InferenceServerError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
+  /**
+   * The server's `Retry-After`, in seconds, when it sent one. Inference sends it only with a
+   * capacity 503 (queue full, or no slot came free in time), which is how those are told apart
+   * from a 503 that is a real fault.
+   */
+  readonly retryAfterSeconds?: number;
+
+  constructor(status: number, message: string, retryAfterSeconds?: number) {
     super(message);
     this.name = 'InferenceServerError';
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+/**
+ * Seconds from a `Retry-After` header, which may be delta-seconds or an HTTP date. Undefined when
+ * absent or unparseable.
+ */
+export const parseRetryAfterSeconds = (value: string | null | undefined, now = Date.now()): number | undefined => {
+  if (!value) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    return Math.ceil(Number(trimmed));
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, Math.ceil((date - now) / 1000));
+};

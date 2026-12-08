@@ -39,9 +39,7 @@ from contextlib import contextmanager
 from typing import Optional
 
 # Context variable for API key
-_api_key_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "neuronpedia_api_key", default=None
-)
+_api_key_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("neuronpedia_api_key", default=None)
 
 
 def set_api_key(api_key: str) -> None:
@@ -85,7 +83,7 @@ def api_key(api_key: str):
         _api_key_context.reset(token)
 
 
-from neuronpedia.requests.activation_request import ActivationRequest
+from neuronpedia.requests.activation_request import ActivationRequest, SourceActivations
 
 # Import request classes for easy access
 from neuronpedia.requests.feature_request import FeatureRequest
@@ -111,4 +109,5 @@ __all__ = [
     "SteerChatRequest",
     "SteerCompletionRequest",
     "ActivationRequest",
+    "SourceActivations",
 ]
