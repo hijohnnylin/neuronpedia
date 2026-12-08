@@ -88,8 +88,8 @@ import { NextResponse } from 'next/server';
  *                 type: integer
  *                 description: Number of completion tokens to generate.
  *                 minimum: 1
- *                 maximum: 256
- *                 default: 256
+ *                 maximum: 64
+ *                 default: 10
  *                 example: 2
  *               topK:
  *                 type: integer

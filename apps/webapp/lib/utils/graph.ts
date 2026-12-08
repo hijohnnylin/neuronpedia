@@ -13,8 +13,8 @@ import * as yup from 'yup';
 import { computeFetch } from '../db/compute-host';
 import {
   STEER_FREEZE_ATTENTION,
-  STEER_N_COMPLETION_TOKENS,
-  STEER_N_COMPLETION_TOKENS_MAX,
+  STEER_N_COMPLETION_TOKENS_GRAPH,
+  STEER_N_COMPLETION_TOKENS_GRAPH_API_MAX,
   STEER_PRESENCE_PENALTY,
   STEER_PRESENCE_PENALTY_MAX,
   STEER_PRESENCE_PENALTY_MIN,
@@ -351,7 +351,7 @@ export const SteerLogitsRequestSchema = yup.object({
   sourceSetName: yup.string().nullable(),
   prompt: yup.string().required('Prompt is required'),
   features: yup.array().of(SteerLogitFeatureSchema).required('Features are required'),
-  nTokens: yup.number().default(STEER_N_COMPLETION_TOKENS).min(1).max(STEER_N_COMPLETION_TOKENS_MAX),
+  nTokens: yup.number().default(STEER_N_COMPLETION_TOKENS_GRAPH).min(1).max(STEER_N_COMPLETION_TOKENS_GRAPH_API_MAX),
   topK: yup.number().default(STEER_TOPK_LOGITS).min(0).max(STEER_TOPK_LOGITS_MAX),
   freezeAttention: yup.boolean().default(STEER_FREEZE_ATTENTION),
   temperature: yup.number().default(STEER_TEMPERATURE).min(0.0).max(STEER_TEMPERATURE_MAX),

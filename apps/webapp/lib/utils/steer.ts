@@ -8,6 +8,10 @@ export const STEER_N_COMPLETION_TOKENS_LARGE_LLM = 1024;
 export const STEER_N_COMPLETION_TOKENS_GRAPH = 10;
 export const STEER_N_COMPLETION_TOKENS_THINKING = 512;
 export const STEER_N_COMPLETION_TOKENS_GRAPH_MAX = 20;
+// Public /api/steer-logits limit. Graph steering regenerates the whole sequence through the
+// transcoders, about 0.4s a token on qwen3-4b, so 256 tokens ran ~100s and hit RunPod's proxy
+// cutoff (HTTP 524 at ~125s). 64 keeps the slowest graph model well inside it.
+export const STEER_N_COMPLETION_TOKENS_GRAPH_API_MAX = 64;
 export const STEER_N_COMPLETION_TOKENS_MAX = 256;
 export const STEER_N_COMPLETION_TOKENS_MAX_ASSISTANT_AXIS = 768;
 export const STEER_N_COMPLETION_TOKENS_MAX_LARGE_LLM = 1024;

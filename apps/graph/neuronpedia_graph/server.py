@@ -704,8 +704,14 @@ def get_topk(logits: torch.Tensor, tokenizer, k: int = 5):
 
 
 @app.post("/steer", dependencies=[Depends(verify_secret_key)], responses={200: {"model": SteerResponse}})
-async def steer_handler(req_data: SteerRequest):
-    """Handle steer requests"""
+def steer_handler(req_data: SteerRequest):
+    """Handle steer requests.
+
+    A plain ``def`` on purpose, so FastAPI runs it in its threadpool. As ``async def`` the whole
+    generation ran on the event loop, so a second request could not even reach the lock check
+    below: it queued behind the first and, through RunPod's proxy, timed out as an HTML 524
+    instead of getting the immediate busy 503 the webapp already handles.
+    """
     print("========== Steer Start ==========")
     print(f"Thread {threading.get_ident()}: Received request. Attempting to acquire lock.")
     if not request_lock.acquire(blocking=False):
