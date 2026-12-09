@@ -23,10 +23,12 @@ import { JlensAnalysisPanel, JlensProviders } from './jlens-analysis-panel';
 import { tokensToText } from './jlens-chat-format';
 import { JlensCommentary, useSharedCommentary } from './jlens-commentary';
 import {
+  buildSteerExport,
   buildSteerShareBody,
   clampLayerRange,
   defaultExportFilename,
   downloadJson,
+  generatedText,
   JlensExportCompletion,
   JlensExportSteer,
 } from './jlens-export';
@@ -698,13 +700,12 @@ export default function JlensCompletion({
       kind: 'completion',
       modelId,
       exportedAt: new Date().toISOString(),
+      // Readable text of both runs first, so it isn't buried after the token streams.
       prompt,
+      completion: generatedText('completion', tokens),
+      steer: buildSteerExport('completion', analysis.steer, steerMeta, steerTokens),
       meta,
       tokens,
-      steer:
-        analysis.steer && steerTokens.length > 0
-          ? { config: analysis.steer, meta: steerMeta, tokens: steerTokens }
-          : undefined,
       oracle: analysis.oracle.sharedReads(),
     };
     downloadJson(data, defaultExportFilename('completion', modelId));

@@ -41,10 +41,12 @@ import {
 } from './jlens-chat-format';
 import { JlensCommentary, useSharedCommentary } from './jlens-commentary';
 import {
+  buildSteerExport,
   buildSteerShareBody,
   clampLayerRange,
   defaultExportFilename,
   downloadJson,
+  generatedText,
   JlensExportChat,
   JlensExportSteer,
   parseFixture,
@@ -1186,14 +1188,13 @@ export default function JlensChat({
       kind: 'chat',
       modelId,
       exportedAt: new Date().toISOString(),
+      // Readable text of both runs first, so it isn't buried after the token streams.
+      completion: generatedText('chat', tokens),
       messages,
+      steer: buildSteerExport('chat', analysis.steer, steerMeta, steerTokens, messages),
       ...(toolsRef.current.length ? { tools: toolsRef.current } : {}),
       meta,
       tokens,
-      steer:
-        analysis.steer && steerTokens.length > 0
-          ? { config: analysis.steer, meta: steerMeta, tokens: steerTokens }
-          : undefined,
       oracle: analysis.oracle.sharedReads(),
     };
     downloadJson(data, defaultExportFilename('chat', modelId));

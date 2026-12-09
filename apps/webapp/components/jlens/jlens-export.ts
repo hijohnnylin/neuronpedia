@@ -6,6 +6,7 @@
 
 import { JlensShareSteer, JlensShareUiState } from '@/lib/utils/jlens-share';
 import { LensChatMessage, LensChatTool, LensMetaMessage, LensTokenMessage, LensTokenSpan } from '@/lib/utils/lens';
+import { extractAssistantText, groupTokensBySpans, lastTurnPrefill, tokensToText } from './jlens-chat-format';
 
 // Extract the per-token chat-span metadata (parallel to a token stream) so a
 // share can persist grouping. Shares re-run inference server-side over the exact
@@ -26,7 +27,15 @@ export type ChatRole = 'user' | 'assistant';
 // config plus its own (heavy) token stream + meta. Re-computed server-side at
 // share time (forced decode over the steered token ids, no generation) so the
 // stored data is trusted + reproducible.
+//
+// An export also spells out the steered run's text (`about`, `completion`, and
+// for a chat `messages`), so someone reading the file, often an AI assistant,
+// has readable text for both runs and can tell them apart. Loading a file reads
+// only `config`, `meta` and `tokens`.
 export interface JlensExportSteer {
+  about?: string;
+  completion?: string;
+  messages?: LensChatMessage[];
   config: JlensShareSteer;
   meta: LensMetaMessage | null;
   tokens: LensTokenMessage[];
@@ -56,6 +65,8 @@ interface JlensExportBase {
   version: 1;
   modelId: string;
   exportedAt: string;
+  // The baseline (unsteered) run's generated text. Written by exports only.
+  completion?: string;
   meta: LensMetaMessage | null;
   tokens: LensTokenMessage[];
   // Optional UI-restore state, populated when loading a shared link (merged in
@@ -83,6 +94,63 @@ export interface JlensExportChat extends JlensExportBase {
 }
 
 export type JlensExport = JlensExportCompletion | JlensExportChat;
+
+// Explains which part of an export is which run, for a reader of the file.
+export function steerExportAbout(kind: JlensExport['kind']): string {
+  const steered = kind === 'chat' ? '`steer.completion` (and `steer.messages`)' : '`steer.completion`';
+  const baseline = kind === 'chat' ? '`completion`, `messages` and `tokens`' : '`completion` and `tokens`';
+  return (
+    'This is the STEERED run: the same prompt generated again with the steering in `steer.config` applied. ' +
+    `Its text is ${steered} and its lens data is \`steer.tokens\`. ` +
+    `The top-level ${baseline} are the BASELINE run, generated without steering.`
+  );
+}
+
+// A run's generated text. A chat run is read the way its assistant reply is
+// stored (the final answer, with any assistant prefill it continued from); a
+// completion run spells out every generated token. Undefined when the tokens
+// carry no generated flag (older shares saved before the prompt length was).
+export function generatedText(kind: JlensExport['kind'], tokens: LensTokenMessage[]): string | undefined {
+  const generated = tokens.filter((t) => t.is_generated);
+  if (generated.length === 0) {
+    return undefined;
+  }
+  if (kind === 'completion') {
+    return tokensToText(generated);
+  }
+  return extractAssistantText(generated, lastTurnPrefill(groupTokensBySpans(tokens).messages));
+}
+
+// The steered run as an export writes it: an explanation and its readable text
+// first, then the config and token stream. A chat also gets the steered
+// conversation, which is the baseline's with the last reply swapped for the
+// steered one, since the steered run regenerates only that reply.
+export function buildSteerExport(
+  kind: JlensExport['kind'],
+  config: JlensShareSteer | null,
+  meta: LensMetaMessage | null,
+  tokens: LensTokenMessage[],
+  baselineMessages: LensChatMessage[] = [],
+): JlensExportSteer | undefined {
+  if (!config || tokens.length === 0) {
+    return undefined;
+  }
+  const completion = generatedText(kind, tokens);
+  let messages: LensChatMessage[] | undefined;
+  if (kind === 'chat' && completion !== undefined) {
+    const last = baselineMessages[baselineMessages.length - 1];
+    const prior = last?.role === 'assistant' ? baselineMessages.slice(0, -1) : baselineMessages;
+    messages = [...prior, { role: 'assistant', content: completion }];
+  }
+  return {
+    about: steerExportAbout(kind),
+    ...(completion !== undefined ? { completion } : {}),
+    ...(messages ? { messages } : {}),
+    config,
+    meta,
+    tokens,
+  };
+}
 
 // The steer payload sent in the `/api/lens/share` request body: the steer
 // config plus the full token-id sequence of the steered run, so the server can
