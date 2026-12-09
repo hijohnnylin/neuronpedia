@@ -15,7 +15,6 @@ import { SignedLogHistogram, signedLogX } from '@/lib/utils/neuron-dashboard-his
 import { getLayerNumFromSource, NEURONS_SOURCESET } from '@/lib/utils/source';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { HelpCircle } from 'lucide-react';
-// import Plotly from 'plotly.js-dist-min';
 import { NeuronWithPartialRelations } from 'prisma/generated/zod';
 import { useEffect, useMemo, useState } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
@@ -23,13 +22,15 @@ import createPlotlyComponent from 'react-plotly.js/factory';
 // // https://github.com/plotly/react-plotly.js/issues/273
 import dynamic from 'next/dynamic';
 
+// The basic bundle (bar, scatter, pie) is ~1 MB against the full bundle's ~4.5 MB, and these
+// histograms only draw bars. This component is on every feature page, so don't widen the import
+// to plotly.js-dist-min for a trace type the basic bundle lacks -- give that chart its own Plot.
 const Plot = dynamic(
-  () => Promise.resolve(import('plotly.js-dist-min').then((Plotly) => createPlotlyComponent(Plotly))),
+  () => Promise.resolve(import('plotly.js-basic-dist-min').then((Plotly) => createPlotlyComponent(Plotly))),
   {
     ssr: false,
   },
 );
-// const Plot = createPlotlyComponent(Plotly);
 const MAX_EMBED_TOP_LOGITS = 5;
 // Above this many logits in a column, both columns show COLLAPSED_LOGITS and a "Show More" button.
 const COLLAPSE_LOGITS_ABOVE = 10;
