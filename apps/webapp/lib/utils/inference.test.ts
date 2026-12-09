@@ -367,7 +367,8 @@ describe('steerCompletion without streaming', () => {
     pending.catch(() => {}); // asserted below
     await vi.advanceTimersByTimeAsync(INFERENCE_REQUEST_TIMEOUT_MS + 1);
 
-    await expect(pending).rejects.toThrow(/timed out/);
+    // Our own deadline reads as the fleet being busy: a retryable 503, not an opaque 500.
+    await expect(pending).rejects.toMatchObject({ status: 503, retryAfterSeconds: 10 });
     expect(timeoutSpy).toHaveBeenCalledWith(INFERENCE_REQUEST_TIMEOUT_MS);
     // The deadline is the caller's own, so it stops the call rather than moving to the next host.
     expect(attempts).toHaveLength(1);

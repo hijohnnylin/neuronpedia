@@ -1,10 +1,14 @@
 import asyncio
+import inspect
 import logging
 import os
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from functools import wraps
 
 import torch
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from interp_engine.protocol import InterpModel
 
 from neuronpedia_inference.resilience import is_allocator_oom, reclaim_after_oom
@@ -20,6 +24,28 @@ LoadedModel = InterpModel
 
 # Timeout for acquiring a request slot (seconds). 0 = no timeout
 REQUEST_LOCK_TIMEOUT = float(os.environ.get("REQUEST_LOCK_TIMEOUT", "300"))  # 5 min default
+
+# How long a NON-streaming request decorated with ``with_request_lock`` may wait to be admitted
+# (slot, SAE residency and VRAM budget together), in seconds. 0 falls back to
+# REQUEST_LOCK_TIMEOUT.
+#
+# Kept below the webapp's 60s INFERENCE_REQUEST_TIMEOUT_MS on purpose. A non-streaming caller
+# buffers the whole response under that one deadline, so a request still queued when it fires
+# has nobody left to answer: before this, requests waited up to REQUEST_LOCK_TIMEOUT, ran anyway,
+# and held a slot for minutes on behalf of a client that had given up. Refusing at 45s leaves the
+# caller time to read a 503 it can act on. Streaming requests keep REQUEST_LOCK_TIMEOUT: their
+# callers wait with no whole-call deadline, and a user watching a stream would rather queue.
+QUEUE_WAIT_TIMEOUT = float(os.environ.get("QUEUE_WAIT_TIMEOUT", "45"))
+
+# How many requests may be waiting for admission before a new non-streaming one is refused
+# outright. Unset means twice the limiter's concurrency (resolved at request time, since the
+# limiter is configured after import); a negative value disables the cap. Past this depth the
+# wait is longer than QUEUE_WAIT_TIMEOUT anyway, so queueing would only delay the same 503.
+_QUEUE_MAX_DEPTH_ENV = os.environ.get("QUEUE_MAX_DEPTH", "").strip()
+QUEUE_MAX_DEPTH: int | None = int(_QUEUE_MAX_DEPTH_ENV) if _QUEUE_MAX_DEPTH_ENV else None
+
+# The Retry-After, in seconds, sent with a capacity 503 (queue full, or admission timed out).
+RETRY_AFTER_SECONDS = int(os.environ.get("RETRY_AFTER_SECONDS", "10"))
 
 
 class RequestBusy(Exception):
@@ -38,8 +64,19 @@ class UserInputError(Exception):
 class SlotTimeout(TimeoutError):
     """No request slot or memory came free in time: the server is at capacity.
 
-    Answered as a retryable 503. It is a capacity signal, so it is logged as a warning and not
-    reported to Sentry. A ``TimeoutError`` from inside a handler is a different thing and stays one.
+    Answered as a retryable 503 with a ``Retry-After`` header. It is a capacity signal, so it is
+    logged as a warning and not reported to Sentry. A ``TimeoutError`` from inside a handler is a
+    different thing and stays one.
+    """
+
+
+class QueueFull(Exception):
+    """Too many requests are already waiting for admission: refused without joining the queue.
+
+    Answered as a 503 with a ``Retry-After`` header, like :class:`SlotTimeout`, and for the same
+    reason: the server is at capacity, so the caller should back off and retry. Deliberately not
+    the 429 ``{"busy": true}`` of :class:`RequestBusy`, which the webapp reads as "try another pod
+    now" for a request that asked to fail fast; this one did not ask, and every pod may be as full.
     """
 
 
@@ -248,6 +285,48 @@ limiter = ConcurrencyLimiter()
 budget = VramBudget()
 
 
+class AdmissionQueue:
+    """Counts the requests currently waiting in ``with_request_lock`` to be admitted.
+
+    The limiter's primitives say whether a slot is free, not how many callers are lined up for
+    one, and that number is what decides whether joining the line is worth it. A request admitted
+    straight away passes through without suspending, so it never shows up as waiting.
+    """
+
+    def __init__(self) -> None:
+        self._waiting = 0
+
+    @property
+    def waiting(self) -> int:
+        return self._waiting
+
+    def max_depth(self) -> int | None:
+        """The configured cap, or twice the limiter's concurrency; ``None`` means no cap."""
+        if QUEUE_MAX_DEPTH is None:
+            return 2 * limiter.max_concurrent
+        return QUEUE_MAX_DEPTH if QUEUE_MAX_DEPTH >= 0 else None
+
+    def refuse_if_full(self) -> None:
+        """Raise :class:`QueueFull` if the line is already at its cap."""
+        cap = self.max_depth()
+        if cap is not None and self._waiting >= cap:
+            logger.warning("[LIMITER] refusing a request: %d already waiting (cap %d)", self._waiting, cap)
+            raise QueueFull(f"The server is at capacity ({self._waiting} requests already queued). Retry shortly.")
+
+    @contextmanager
+    def joined(self) -> Iterator[None]:
+        """Count the caller as waiting for the duration of the block."""
+        self._waiting += 1
+        try:
+            yield
+        finally:
+            self._waiting -= 1
+
+
+# Global admission queue counter.
+admission_queue = AdmissionQueue()
+
+
 def configure_limiter(*, concurrent: bool, max_concurrent: int) -> None:
     limiter.configure(concurrent=concurrent, max_concurrent=max_concurrent)
 
@@ -313,6 +392,57 @@ def _wants_fail_fast(args, kwargs) -> bool:  # type: ignore[no-untyped-def]
     return bool(getattr(request, "fail_if_busy", False))
 
 
+def _wants_stream(args, kwargs) -> bool:  # type: ignore[no-untyped-def]
+    """Whether the handler's request asked for a streamed response (the steer endpoints)."""
+    request = _handler_request(args, kwargs)
+    return bool(getattr(request, "stream", False))
+
+
+def _admission_timeout(streaming: bool) -> float:
+    """Seconds a request may wait to be admitted; 0 means no limit. See ``QUEUE_WAIT_TIMEOUT``."""
+    if streaming or QUEUE_WAIT_TIMEOUT <= 0:
+        return REQUEST_LOCK_TIMEOUT
+    if REQUEST_LOCK_TIMEOUT > 0:
+        return min(QUEUE_WAIT_TIMEOUT, REQUEST_LOCK_TIMEOUT)
+    return QUEUE_WAIT_TIMEOUT
+
+
+# The parameter ``with_request_lock`` adds to a handler that does not take the HTTP request
+# itself, so FastAPI hands it over for the disconnect check. Removed before the handler runs.
+_INJECTED_HTTP_REQUEST = "_admission_http_request"
+
+
+def _http_request_param(func) -> str | None:  # type: ignore[no-untyped-def]
+    """The name of ``func``'s own ``Request`` parameter, if it declares one."""
+    for name, param in inspect.signature(func).parameters.items():
+        if param.annotation is Request or param.annotation in ("Request", "fastapi.Request"):
+            return name
+    return None
+
+
+def _signature_with_http_request(func) -> inspect.Signature:  # type: ignore[no-untyped-def]
+    """``func``'s signature plus a keyword-only ``Request``, which FastAPI injects and never
+    documents: request parameters do not appear in the OpenAPI spec."""
+    signature = inspect.signature(func)
+    params = list(signature.parameters.values())
+    injected = inspect.Parameter(_INJECTED_HTTP_REQUEST, inspect.Parameter.KEYWORD_ONLY, annotation=Request)
+    # A keyword-only parameter has to come before any **kwargs.
+    at = next((i for i, p in enumerate(params) if p.kind is inspect.Parameter.VAR_KEYWORD), len(params))
+    params.insert(at, injected)
+    return signature.replace(parameters=params)
+
+
+async def _client_gone(http_request: Request | None) -> bool:
+    """True when the HTTP client hung up. Never fails a request over the probe itself."""
+    if http_request is None:
+        return False
+    try:
+        return await http_request.is_disconnected()
+    except Exception:  # noqa: BLE001 - advisory only
+        logger.exception("[LIMITER] disconnect probe failed; serving the request")
+        return False
+
+
 def _estimate_sae_residency(args, kwargs) -> int:  # type: ignore[no-untyped-def]
     """Bytes of SAE weights the handler will need GPU-resident, when paging is on.
 
@@ -355,30 +485,68 @@ def with_request_lock(exclusive: bool = True, cost=None):  # type: ignore[no-unt
     will page in (:mod:`neuronpedia_inference.sae_cache`). That reservation is what makes
     eviction safe: it bounds the weights in use at any moment to the residency budget, so
     the cache always has something evictable that nobody is reading.
+
+    The three gates share ONE deadline, :func:`_admission_timeout`: ``QUEUE_WAIT_TIMEOUT`` for a
+    non-streaming request, ``REQUEST_LOCK_TIMEOUT`` for a streaming one. (Each gate used to get the
+    full timeout of its own, so the worst case was three times what any one of them said.) A
+    non-streaming request also meets a queue-depth cap before it joins the line
+    (:class:`AdmissionQueue`), and is refused with :class:`QueueFull` when the line is already full.
+
+    Once admitted, the request is dropped without running if its client has already hung up: the
+    caller's own deadline can fire while it is queued, and running it then holds a slot for nobody.
+    That needs the HTTP request, so a handler that does not take one gets a keyword-only
+    ``Request`` parameter added to its signature, which FastAPI fills and the spec never shows.
+    The probe only answers truthfully while every middleware is pure ASGI; see ``server.py``.
     """
 
     def decorator(func):  # type: ignore
+        own_request_param = _http_request_param(func)
+
         @wraps(func)
         async def wrapper(*args, **kwargs):  # type: ignore
+            if own_request_param is None:
+                http_request = kwargs.pop(_INJECTED_HTTP_REQUEST, None)
+            else:
+                http_request = kwargs.get(own_request_param)
             fail_if_busy = _wants_fail_fast(args, kwargs)
+            streaming = _wants_stream(args, kwargs)
+            timeout = _admission_timeout(streaming)
+            if not fail_if_busy and not streaming:
+                admission_queue.refuse_if_full()
             admitted = False
             try:
-                async with (
-                    limiter.slot(exclusive=exclusive, fail_if_busy=fail_if_busy),
-                    sae_cache.reserve(
-                        _estimate_sae_residency(args, kwargs),
-                        timeout=REQUEST_LOCK_TIMEOUT,
-                        fail_if_busy=fail_if_busy,
-                    ),
-                    budget.reserve(_estimate_cost(cost, args, kwargs), fail_if_busy=fail_if_busy),
-                ):
+                async with AsyncExitStack() as held:
+                    with admission_queue.joined():
+                        async with asyncio.timeout(timeout if timeout > 0 else None):
+                            # timeout=0: the shared deadline above bounds all three gates.
+                            await held.enter_async_context(
+                                limiter.slot(exclusive=exclusive, fail_if_busy=fail_if_busy, timeout=0)
+                            )
+                            await held.enter_async_context(
+                                sae_cache.reserve(
+                                    _estimate_sae_residency(args, kwargs),
+                                    timeout=0,
+                                    fail_if_busy=fail_if_busy,
+                                )
+                            )
+                            await held.enter_async_context(
+                                budget.reserve(
+                                    _estimate_cost(cost, args, kwargs),
+                                    timeout=0,
+                                    fail_if_busy=fail_if_busy,
+                                )
+                            )
                     admitted = True
+                    if await _client_gone(http_request):
+                        logger.info("[LIMITER] client disconnected while queued; skipping the request")
+                        # Nobody reads this; 499 is the conventional "client closed request".
+                        return JSONResponse(status_code=499, content={"error": "Client closed the request"})
                     return await func(*args, **kwargs)
             except TimeoutError as exc:
                 if admitted:
                     raise
-                logger.warning("[LIMITER] Timeout waiting for a request slot")
-                raise SlotTimeout("Request timed out waiting for a slot") from exc
+                logger.warning("[LIMITER] Timeout waiting %.0fs for a request slot", timeout)
+                raise SlotTimeout("Request timed out waiting for a slot: the server is at capacity") from exc
             except Exception as exc:
                 # Only for an OOM that escaped the handler; everything else propagates
                 # untouched, including the fatal CUDA states resilience.py restarts on.
@@ -386,6 +554,10 @@ def with_request_lock(exclusive: bool = True, cost=None):  # type: ignore[no-unt
                     raise RecoverableOutOfMemory() from exc
                 raise
 
+        if own_request_param is None:
+            # Through ``__dict__`` because ``wraps`` types the wrapper without the attribute;
+            # ``inspect.signature`` (and so FastAPI) reads it from there all the same.
+            wrapper.__dict__["__signature__"] = _signature_with_http_request(func)
         return wrapper
 
     return decorator

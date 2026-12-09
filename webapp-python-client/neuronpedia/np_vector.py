@@ -20,11 +20,14 @@ class NPVector:
 
     def __post_init__(self):
         if not self.url:
-            USE_LOCALHOST = os.getenv("USE_LOCALHOST", False)
-            BASE_URL = "https://neuronpedia.org/api" if not USE_LOCALHOST else "http://localhost:3000/api"
-            self.url = f"{BASE_URL}/{self.model_id}/{self.source}/{self.index}"
+            # The vector's page, not an API path. USE_LOCALHOST is a string, so "false" must not count.
+            use_localhost = os.getenv("USE_LOCALHOST", "false").lower() == "true"
+            base_url = "https://www.neuronpedia.org" if not use_localhost else "http://localhost:3000"
+            self.url = f"{base_url}/{self.model_id}/{self.source}/{self.index}"
 
-    def __eq__(self, other: "NPVector") -> bool:
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, NPVector):
+            return NotImplemented
         return (
             self.model_id == other.model_id
             and self.source == other.source

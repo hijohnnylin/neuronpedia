@@ -67,6 +67,8 @@ const activationSourceSchema = yup.object({
  *         description: Unauthorized, user doesn't have access to the model or SAE set
  *       500:
  *         description: Internal server error
+ *       503:
+ *         description: The inference server is busy. Retry after the number of seconds in the Retry-After header.
  */
 
 export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
@@ -90,6 +92,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   } catch (error) {
     return NextResponse.json({ message: error instanceof Error ? error.message : 'Unknown Error' }, { status: 500 });
   }
+  // Errors from inference throw, and `withOptionalUser` answers them as a 4xx/5xx with a message.
   const activation = await runInferenceActivationSource(
     modelId,
     source,
@@ -98,5 +101,8 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     topK,
   );
 
-  return NextResponse.json(activation);
+  // The body is a public contract. It used to be the openapi-fetch result serialized as is, so
+  // `{ data, response: {} }` (a Response serializes to `{}`), and clients read `data`: kept
+  // byte for byte.
+  return NextResponse.json({ data: activation, response: {} });
 });

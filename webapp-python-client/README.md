@@ -62,6 +62,45 @@ The output of the above will be similar to:
 
 See the `examples` folder for detailed notebooks and usage.
 
+### Example: All Feature Activations in a Source
+
+```
+from neuronpedia import ActivationRequest
+
+results = ActivationRequest().compute_source_activations(
+    model_id="gpt2-small",
+    source="6-res-jb",
+    text=["The cat sat on the mat.", "Hello world"],  # one string, or up to 4
+)
+for result in results:
+    # active_features maps a feature index to its (token_index, activation) pairs
+    print(result.tokens, len(result.active_features))
+```
+
+### Timeouts, Retries and Logging
+
+Every request has a timeout (10s to connect, 300s to read). Failed requests are retried up to 4
+times, waiting as long as the server's `Retry-After` header asks, or with exponential backoff and
+jitter when it sends none. Only failures where a retry is safe are retried:
+
+- GET requests are retried on 429, 502, 503 and 504, on a failure to connect, and on a read
+  timeout or dropped connection.
+- POST, PUT, PATCH and DELETE requests are retried only on 429 and 503 (the server refused
+  without doing the work) and on a failure to connect. A 502, 504 or read timeout is raised at
+  once, because the server may already have created, uploaded or deleted something, and
+  repeating the request could do it twice.
+
+Change the timeout and retry count for every request with `NPRequest.TIMEOUT` /
+`NPRequest.MAX_RETRIES` (from `neuronpedia.requests.base_request`), or with the `NEURONPEDIA_TIMEOUT` and `NEURONPEDIA_MAX_RETRIES` environment variables.
+
+The client logs to the `neuronpedia` logger instead of printing. To see each request and retry:
+
+```
+import logging
+logging.basicConfig()
+logging.getLogger("neuronpedia").setLevel(logging.DEBUG)
+```
+
 ### Important: Uniquely Identifying a Vector/Feature
 
 On Neuronpedia, a vector or feature has a unique identifier comprised of three parts:

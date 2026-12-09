@@ -20,15 +20,13 @@ class NPGraphMetadata:
     def __post_init__(self):
         if not self.url:
             USE_LOCALHOST = os.getenv("USE_LOCALHOST", "false").lower() == "true"
-            BASE_URL = (
-                "https://neuronpedia.org"
-                if not USE_LOCALHOST
-                else "http://localhost:3000"
-            )
+            BASE_URL = "https://neuronpedia.org" if not USE_LOCALHOST else "http://localhost:3000"
             self.url = f"{BASE_URL}/{self.model_id}/graph?slug={self.slug}"
             self.url_embed = f"{self.url}&embed=true"
 
-    def __eq__(self, other: "NPGraphMetadata") -> bool:
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, NPGraphMetadata):
+            return NotImplemented
         return (
             self.model_id == other.model_id
             and self.slug == other.slug

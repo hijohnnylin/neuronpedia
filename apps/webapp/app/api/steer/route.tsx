@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { NPLogprob, NPSteerMethod, SteerCompletionResponse } from '@/lib/api/inference-types';
 import { prisma } from '@/lib/db';
 import { getModelById } from '@/lib/db/model';
@@ -633,6 +634,11 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     if (error instanceof InferenceServerError) {
       console.log('inference error', error.status, error.message);
       return NextResponse.json({ message: error.message }, { status: error.status });
+    }
+    // Our own inference deadline (a busy 503 with Retry-After) and any other declared API error:
+    // the shared handler answers it with its status, header and message.
+    if (error instanceof ApiError) {
+      throw error;
     }
     console.log('unknown error', error);
     return NextResponse.json({ message: 'Unknown Error' }, { status: 500 });

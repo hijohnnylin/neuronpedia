@@ -1,10 +1,13 @@
+import { ApiError } from '@/lib/api-error';
 import type { paths } from '@/lib/api/inference';
 import type {
   ActivationAttentionResponse,
+  ActivationSourceResponse,
   ActivationTopkByTokenResponse,
   NPSteerMethod,
   NPVectorRead,
   SteerCompletionResponse,
+  TokenizeResponse,
   UtilSaeVectorResponse,
 } from '@/lib/api/inference-types';
 import { NPSteerType } from '@/lib/api/inference-types';
@@ -26,7 +29,7 @@ import * as Sentry from '@sentry/nextjs';
 import createClient from 'openapi-fetch';
 import { NoComputeHostError, resolveHost, resolveHosts } from '../db/compute-host';
 import { INFERENCE_SERVER_SECRET } from '../env';
-import { InferenceServerError } from './inference-error';
+import { InferenceServerError, parseRetryAfterSeconds } from './inference-error';
 import { LensOracleRequest, LensPromptRequest } from './lens';
 import { NeuronIdentifier } from './neuron-identifier';
 
@@ -66,12 +69,14 @@ const readInferenceError = async (response: Response): Promise<string> => {
   }
 };
 
+const retryAfterOf = (response: Response) => parseRetryAfterSeconds(response.headers?.get('retry-after'));
+
 /** Raise a forwardable error for a non-2xx response from a raw `fetch` to inference. */
 export const throwIfInferenceError = async (response: Response): Promise<void> => {
   if (response.ok) {
     return;
   }
-  throw new InferenceServerError(response.status, await readInferenceError(response));
+  throw new InferenceServerError(response.status, await readInferenceError(response), retryAfterOf(response));
 };
 
 /**
@@ -81,7 +86,7 @@ export const throwIfInferenceError = async (response: Response): Promise<void> =
 export const rethrowAsInferenceError = async (error: unknown): Promise<never> => {
   const response = (error as { response?: Response } | null)?.response;
   if (response instanceof Response) {
-    throw new InferenceServerError(response.status, await readInferenceError(response));
+    throw new InferenceServerError(response.status, await readInferenceError(response), retryAfterOf(response));
   }
   throw error;
 };
@@ -113,6 +118,30 @@ export const INFERENCE_REQUEST_TIMEOUT_MS = 60_000;
 /** True when `error` is this module's own deadline rather than an abort from the caller. */
 const isTimeoutAbort = (error: unknown) => (error as { name?: string } | null)?.name === 'TimeoutError';
 
+/** What a client is told to wait before retrying when inference did not answer in time. */
+export const INFERENCE_BUSY_RETRY_AFTER_SECONDS = 10;
+
+/**
+ * Our own deadline fired before inference answered: report it as the capacity problem it is.
+ *
+ * The pod is almost always queueing rather than broken (one API client sending faster than the
+ * pod serves is enough), so this is a retryable 503 with a `Retry-After`, not an opaque 500 —
+ * and, being a capacity refusal, `toErrorResponse` keeps it out of Sentry.
+ */
+export const inferenceBusyError = (cause?: unknown) =>
+  new ApiError(503, 'The inference server is busy. Please retry shortly.', {
+    cause,
+    retryAfterSeconds: INFERENCE_BUSY_RETRY_AFTER_SECONDS,
+  });
+
+/** Rethrow our own deadline as {@link inferenceBusyError}, and anything else untouched. */
+const rethrowDeadlineAsBusy = (error: unknown): never => {
+  if (isTimeoutAbort(error)) {
+    throw inferenceBusyError(error);
+  }
+  throw error;
+};
+
 const withDeadline = (timeoutMs: number, callerSignal?: AbortSignal | null): AbortSignal => {
   const deadline = AbortSignal.timeout(timeoutMs);
   return callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
@@ -128,7 +157,10 @@ export const makeInferenceServerApiWithServerHost = (serverHost: string) =>
     },
     // openapi-fetch has no timeout of its own, so without this every non-streaming call
     // inherits undici's 300s and hangs past whatever `maxDuration` the route declared.
-    fetch: (request: Request) => fetch(request, { signal: withDeadline(INFERENCE_REQUEST_TIMEOUT_MS, request.signal) }),
+    fetch: (request: Request) =>
+      fetch(request, { signal: withDeadline(INFERENCE_REQUEST_TIMEOUT_MS, request.signal) }).catch(
+        rethrowDeadlineAsBusy,
+      ),
   });
 
 type InferenceResult<T> = { data?: T; error?: unknown; response: Response };
@@ -141,10 +173,17 @@ type InferenceResult<T> = { data?: T; error?: unknown; response: Response };
 // The message comes from inference's own `{"error": ...}`, which is written for a caller to
 // read -- "this model's tokenizer has no chat template, use /api/steer with a raw prompt" is
 // the kind of thing that would be lost by collapsing everything into a generic 502.
+//
+// The deadline can also fire while the body is still being read, after `fetch` itself resolved,
+// so it is mapped here as well as in the client's `fetch`.
 export async function unwrapInferenceResponse<T>(result: Promise<InferenceResult<T>>): Promise<T> {
-  const { data, error, response } = await result;
+  const { data, error, response } = await result.catch(rethrowDeadlineAsBusy);
   if (error !== undefined || data === undefined) {
-    throw new InferenceServerError(response.status, messageFromInferenceErrorBody(error, response));
+    throw new InferenceServerError(
+      response.status,
+      messageFromInferenceErrorBody(error, response),
+      retryAfterOf(response),
+    );
   }
   return data;
 }
@@ -593,19 +632,21 @@ export const runInferenceActivationSource = async (
   user: AuthenticatedUser | null,
   // For MLP neuron layers only: the top neurons to return per token
   topK?: number,
-) => {
+): Promise<ActivationSourceResponse> => {
   const serverHost = await resolveHost(inferenceTarget(modelId, { sourceId: source, user }));
 
   const transformerLensModelId = await getTransformerLensModelIdIfExists(modelId);
 
-  return makeInferenceServerApiWithServerHost(serverHost).POST('/v1/activation/source', {
-    body: {
-      prompts,
-      model: transformerLensModelId,
-      source,
-      topK,
-    },
-  });
+  return unwrapInferenceResponse(
+    makeInferenceServerApiWithServerHost(serverHost).POST('/v1/activation/source', {
+      body: {
+        prompts,
+        model: transformerLensModelId,
+        source,
+        topK,
+      },
+    }),
+  );
 };
 
 export const runInferenceActivationAll = async (
@@ -738,7 +779,8 @@ export const steerCompletion = async (
       ),
     wholeCallDeadline,
     'steer completion',
-  );
+    // Only the non-streamed call has a whole-call deadline; when it fires the fleet is busy.
+  ).catch(rethrowDeadlineAsBusy);
   await throwIfInferenceError(response);
   if (!response.body) {
     throw new Error('No response body');
@@ -1018,7 +1060,7 @@ export const getAttentionForHead = async (
     // Not a stream despite the helper: the whole reply lands at once, so headers arrive only
     // when the work is finished. Bound the call, not the wait for its first byte.
     { signal: AbortSignal.timeout(INFERENCE_REQUEST_TIMEOUT_MS), headersTimeoutMs: 0 },
-  );
+  ).catch(rethrowDeadlineAsBusy);
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
@@ -1028,19 +1070,19 @@ export const getAttentionForHead = async (
   return (await response.json()) as InferenceAttentionResult;
 };
 
-export const tokenizeText = async (modelId: string, text: string, prependBos: boolean) => {
+export const tokenizeText = async (modelId: string, text: string, prependBos: boolean): Promise<TokenizeResponse> => {
   const serverHost = await resolveHost(inferenceTarget(modelId));
   const transformerLensModelId = await getTransformerLensModelIdIfExists(modelId);
 
-  const result = await makeInferenceServerApiWithServerHost(serverHost).POST('/v1/tokenize', {
-    body: {
-      model: transformerLensModelId,
-      text,
-      prependBos,
-    },
-  });
-
-  return result;
+  return unwrapInferenceResponse(
+    makeInferenceServerApiWithServerHost(serverHost).POST('/v1/tokenize', {
+      body: {
+        model: transformerLensModelId,
+        text,
+        prependBos,
+      },
+    }),
+  );
 };
 
 export const getVectorFromInstance = async (

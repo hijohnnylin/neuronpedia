@@ -1,5 +1,6 @@
+import { toErrorResponse } from '@/lib/api-error';
 import { tokenizeText } from '@/lib/utils/inference';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import * as yup from 'yup';
 
 const MAX_TOKENIZE_CHARS = 10000;
@@ -10,7 +11,7 @@ const tokenizeRequestSchema = yup.object({
   prependBos: yup.boolean().default(true),
 });
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     let body;
     try {
@@ -21,17 +22,16 @@ export async function POST(request: Request) {
 
     const validatedData = await tokenizeRequestSchema.validate(body);
 
-    const tokenizedResponse = await tokenizeText(validatedData.modelId, validatedData.prompt, validatedData.prependBos);
+    const tokenized = await tokenizeText(validatedData.modelId, validatedData.prompt, validatedData.prependBos);
 
-    return NextResponse.json(tokenizedResponse, { status: 200 });
+    // Same shape the raw openapi-fetch result serialized to, so existing readers of `data` keep working.
+    return NextResponse.json({ data: tokenized, response: {} }, { status: 200 });
   } catch (error) {
-    console.error('Error in tokenize route:', error);
     if (error instanceof yup.ValidationError) {
       return NextResponse.json({ error: 'Validation error', details: error.errors }, { status: 400 });
     }
-    return NextResponse.json(
-      { error: 'Failed to tokenize text', message: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    // Inference's own 4xx/503 pass through with their message; anything else is an opaque,
+    // reported 500. Raw exception text is no longer sent to the client.
+    return toErrorResponse(error, request);
   }
 }
