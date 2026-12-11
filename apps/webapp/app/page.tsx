@@ -1047,7 +1047,7 @@ export default async function Page() {
             <div className="text-2xl font-black text-slate-700">Who We Are</div>
             <div className="mt-3 text-base font-medium leading-normal text-slate-700">
               Neuronpedia was created by{' '}
-              <a href="https://johnnylin.co" target="_blank" rel="noreferrer" className="text-sky-600">
+              <a href="mailto:johnny@neuronpedia.org" className="text-sky-600">
                 Johnny Lin
               </a>
               , an ex-Apple engineer who previously founded a privacy startup. Neuronpedia is supported by Decode

@@ -10,7 +10,7 @@ export default function Privacy() {
       <div className="mb-5 text-slate-600">
         Neuronpedia is built and operated by Decode Research and is fiscally sponsored by Ashgro Inc. Its primary
         contributor is{' '}
-        <a href="https://johnnylin.co" target="_blank" rel="noreferrer" className="text-sky-500">
+        <a href="mailto:johnny@neuronpedia.org" className="text-sky-500">
           Johnny Lin
         </a>
         , who cares about privacy and understands it well. He previously founded a privacy startup and has written about
