@@ -819,27 +819,6 @@ export function GraphProvider({
             d.featureDetailNP = feature as NeuronWithPartialRelations;
           }
         });
-    } else if (selectedModelId === 'qwen3-4b') {
-      // these are the mntss skip transcoders
-      const featureDetails = await fetchInBatches(
-        formattedData.nodes,
-        (d: CLTGraphNode, signal?: AbortSignal) => {
-          if (nodeTypeHasFeatureDetail(d)) {
-            return fetchFeatureDetailFromBaseURL(
-              `https://d1fk9w8oratjix.cloudfront.net/features/Qwen3-4B/qwen3-4b-${d.layer}`,
-              d.feature.toString(),
-              signal,
-            );
-          }
-          return Promise.resolve(null);
-        },
-        ANTHROPIC_FEATURE_DETAIL_DOWNLOAD_BATCH_SIZE,
-        abortSignal,
-      );
-
-      formattedData.nodes.forEach((d, i) => {
-        d.featureDetail = featureDetails[i] as AnthropicFeatureDetail;
-      });
     } else if (ANTHROPIC_MODELS.has(selectedModelId)) {
       // otherwise get the feature from the bucket
       const featureDetails = await fetchInBatches(
