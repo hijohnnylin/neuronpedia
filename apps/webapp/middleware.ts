@@ -67,6 +67,7 @@ const NORMAL_RATE_LIMITS: RateLimitEntry[] = [
   // and /api/nla/explain-share (without `exact`, prefix-matching would also
   // count those endpoints' requests against this bucket).
   { endpoint: '/api/nla/explain', limit: 120, exact: true },
+  { endpoint: '/api/nla/share', limit: 30, exact: true },
   // Cheap read-only metadata endpoint; generous default so docs/SDK calls
   // never get rate-limited mid-flight.
   { endpoint: '/api/nla/sources', limit: 1200 },
@@ -96,6 +97,7 @@ const HIGHER_RATE_LIMITS: RateLimitEntry[] = [
   { endpoint: '/api/nla/explain-saelens', limit: 120 },
   { endpoint: '/api/nla/completion', limit: 240 },
   { endpoint: '/api/nla/explain', limit: 120, exact: true },
+  { endpoint: '/api/nla/share', limit: 100, exact: true }, // higher
   { endpoint: '/api/nla/sources', limit: 1200 },
 ];
 

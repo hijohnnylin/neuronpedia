@@ -429,7 +429,7 @@ export default function NLADetailsColumn() {
             {showEditorComment && (
               <div className="flex w-full shrink-0 flex-col gap-y-1 rounded-t-[calc(0.75rem-2px)] border-amber-200 bg-amber-50 px-3 py-2 sm:px-5 sm:py-4">
                 <div className="-mt-0.5 mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700/80">
-                  Commentary by Human Editor
+                  Commentary
                 </div>
                 <div className="nla-markdown break-words font-serif text-slate-900">
                   <Markdown
