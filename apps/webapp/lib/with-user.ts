@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { toErrorResponse } from './api-error';
+import { rejectMalformedJsonAsBadRequest, toErrorResponse } from './api-error';
 import { getAuthenticatedUserFromApiKey, getUserById, makeAuthedUserFromSessionOrReturnNull } from './db/user';
 import { API_KEY_HEADER_NAME } from './env';
 
@@ -21,6 +21,7 @@ type NextRouteHandler = (request: NextRequest, arg?: any) => Promise<NextRespons
  * database, so it can fail like anything else.
  */
 async function handleErrors(request: NextRequest, run: () => Promise<NextResponse> | NextResponse) {
+  rejectMalformedJsonAsBadRequest(request);
   try {
     return await run();
   } catch (error) {

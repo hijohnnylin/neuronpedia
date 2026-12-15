@@ -51,6 +51,27 @@ export const forbidden = (message: string) => new ApiError(403, message);
 export const notFound = (message: string) => new ApiError(404, message);
 
 /**
+ * A body that is not valid JSON is the caller's mistake, but `request.json()` throws a bare
+ * `SyntaxError` for it, which `toErrorResponse` cannot tell apart from one of our own parse
+ * failures and so reports as a 500. Wrapping the request's own `json()` marks exactly the
+ * body-parse case as a 400, for every wrapped route, without touching their call sites.
+ */
+export function rejectMalformedJsonAsBadRequest(request: Request) {
+  const parseBody = request.json.bind(request);
+  // eslint-disable-next-line no-param-reassign
+  request.json = async () => {
+    try {
+      return await parseBody();
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw badRequest(`Request body is not valid JSON: ${error.message}`);
+      }
+      throw error;
+    }
+  };
+}
+
+/**
  * A service we depend on failed. Ours, not the caller's, so the detail stays in `cause` where
  * only Sentry sees it.
  */

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('@sentry/nextjs', () => ({ captureException }));
 
-import { ApiError, toErrorResponse } from './api-error';
+import { ApiError, rejectMalformedJsonAsBadRequest, toErrorResponse } from './api-error';
 import { InferenceServerError } from './utils/inference-error';
 
 beforeEach(() => {
@@ -80,5 +80,29 @@ describe('toErrorResponse for capacity refusals', () => {
 
     expect(response.status).toBe(500);
     expect(response.headers.get('Retry-After')).toBeNull();
+  });
+});
+
+describe('rejectMalformedJsonAsBadRequest', () => {
+  const post = (body: string) => new Request('https://example.com/api/steer', { method: 'POST', body });
+
+  it('turns a body that is not valid JSON into an unreported 400 that says so', async () => {
+    const request = post('{"modelId": "gpt2-small" "prompt": "hi"}');
+    rejectMalformedJsonAsBadRequest(request);
+
+    const error = await request.json().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+
+    const response = toErrorResponse(error);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/^Request body is not valid JSON/);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('leaves a valid body untouched', async () => {
+    const request = post('{"modelId": "gpt2-small"}');
+    rejectMalformedJsonAsBadRequest(request);
+
+    expect(await request.json()).toEqual({ modelId: 'gpt2-small' });
   });
 });
