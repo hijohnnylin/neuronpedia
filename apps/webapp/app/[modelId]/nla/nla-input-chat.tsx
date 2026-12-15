@@ -1228,6 +1228,19 @@ export default function NLAInputChat() {
     if (!group || group.role !== visibleMessages[idx]?.msg.role) return undefined;
     return group;
   };
+  // A chat that ends on a user turn (a shared prompt, say) is tokenized with
+  // the header of the reply the model would write next. No message stands
+  // for it, so it gets its own empty reply bubble, where its tokens can be
+  // explained like any other.
+  const lastGroup = pairedGroups[pairedGroups.length - 1];
+  const pendingReplyGroup =
+    !isChatStreaming &&
+    pairedGroups.length === visibleMessages.length + 1 &&
+    lastGroup?.role === 'assistant' &&
+    lastGroup.messageIndex === undefined &&
+    lastGroup.contentTokens.length === 0
+      ? lastGroup
+      : undefined;
   // A system turn the chat template injected itself. It has no chat message,
   // so it gets its own bubble ahead of the first message.
   const injectedSystemGroups = tokenGroups ? tokenGroups.messages.filter(isInjectedSystemGroup) : [];
@@ -1923,6 +1936,15 @@ export default function NLAInputChat() {
                 </div>
               );
             })}
+            {pendingReplyGroup && showChatTokens && pendingReplyGroup.headerTokens.length > 0 && (
+              <div className="group flex w-full justify-start">
+                <div className="flex max-w-[95%] flex-col items-start gap-y-0 px-0.5 sm:max-w-[85%]">
+                  <div className="select-none rounded-xl bg-transparent py-0 sm:px-3.5">
+                    {renderTokenGroup(pendingReplyGroup)}
+                  </div>
+                </div>
+              </div>
+            )}
             {!hasMessages && !isChatStreaming && (
               <>
                 <div className="min-h-0 flex-1" aria-hidden />
