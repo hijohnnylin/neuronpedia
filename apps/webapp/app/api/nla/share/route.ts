@@ -1,10 +1,10 @@
-import { computeAutoSelection } from '@/app/[modelId]/nla/nla-utils';
 import { ApiError, badRequest, toErrorResponse, upstreamError } from '@/lib/api-error';
-import type { TokenInfo, TokenizeResponse } from '@/lib/api/nla-types';
+import type { TokenizeResponse } from '@/lib/api/nla-types';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
 import { ChatMessage, isChatMessageArray } from '@/lib/nla-chat-template';
-import { MAX_COMMENT_LENGTH, MAX_TEXT_LENGTH, MAX_TOKENS_TO_EXPLAIN, NLA_ENABLE_THINKING } from '@/lib/nla-constants';
+import { MAX_COMMENT_LENGTH, MAX_TEXT_LENGTH, NLA_ENABLE_THINKING } from '@/lib/nla-constants';
+import { selectSharePositions, sharePosition } from '@/lib/nla-share-positions';
 import { isFormPost, shareFromForm } from '@/lib/utils/share-form';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextRequest, NextResponse } from 'next/server';
@@ -182,27 +182,6 @@ async function createShare(body: unknown, request: NextRequest): Promise<NextRes
     select: { id: true },
   });
   return NextResponse.json({ id: share.id, path: `/nla/${share.id}` });
-}
-
-/**
- * The tokens a share explains: the NLA page's auto selection, plus `requested` when it is outside
- * it. The earliest auto-selected token gives way so the count stays at the cap.
- */
-export function selectSharePositions(tokens: TokenInfo[], requested?: number): number[] {
-  const positions = [...computeAutoSelection(tokens, MAX_TOKENS_TO_EXPLAIN)].sort((a, b) => a - b);
-  if (requested === undefined || positions.includes(requested)) return positions;
-  return [...positions.slice(positions.length + 1 - MAX_TOKENS_TO_EXPLAIN), requested].sort((a, b) => a - b);
-}
-
-/**
- * The explained token the page opens on: the first of the reply's text, else the first of the
- * reply at all (a chat with no reply yet ends in the header of the one the model would write), else
- * the first explained token.
- */
-export function sharePosition(tokens: TokenInfo[], positions: number[]): number | null {
-  const explained = tokens.filter((t) => positions.includes(t.position));
-  const reply = explained.filter((t) => t.role === 'assistant');
-  return (reply.find((t) => t.section === 'content') ?? reply[0] ?? explained[0])?.position ?? null;
 }
 
 async function tokenize(modelId: string, nlaSourceId: string, messages: ChatMessage[]): Promise<TokenizeResponse> {

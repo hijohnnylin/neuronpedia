@@ -15,7 +15,8 @@ vi.mock('@/lib/with-user', async () => {
   };
 });
 
-import { POST, selectSharePositions, sharePosition } from './route';
+import { selectSharePositions, sharePosition } from '@/lib/nla-share-positions';
+import { POST } from './route';
 
 const MESSAGES = [
   { role: 'user', content: 'Name a yellow fruit.' },
