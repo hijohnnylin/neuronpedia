@@ -204,7 +204,7 @@ class SourceAdapters:
 
         t0 = time.perf_counter()
         with ThreadPoolExecutor(max_workers=_DOWNLOAD_WORKERS) as pool:
-            dirs = list(pool.map(_download, specs))
+            dirs = list(pool.map(download_adapter, specs))
         print(f"[SourceAdapters] downloaded {len(specs)} adapters in {time.perf_counter() - t0:.1f}s")
 
         linears = {n: m for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
@@ -318,5 +318,6 @@ class SourceAdapters:
         return out
 
 
-def _download(spec: AdapterSpec) -> str:
+def download_adapter(spec: AdapterSpec) -> str:
+    """The local directory holding the adapter files of ``spec``, downloaded on first use."""
     return snapshot_download(spec.repo, revision=spec.revision, allow_patterns=_FILES)

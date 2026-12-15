@@ -449,6 +449,12 @@ export interface components {
        */
       messages?: components['schemas']['ChatMessageInput'][] | null;
       /**
+       * Multilayer
+       * @description Explain with the multilayer NLA: each position's residual stream after every layer in `multilayer_layers` (GET /health) at once, with no reconstruction score. Refused unless the server loaded one.
+       * @default false
+       */
+      multilayer: boolean;
+      /**
        * Positions
        * @description Token positions to describe (Python-style indexing, e.g. [-1] for last). If omitted or empty, all positions are described.
        */
@@ -642,6 +648,10 @@ export interface components {
       max_concurrent_explains: number;
       /** Max Describe Requests */
       max_describe_requests: number;
+      /** Multilayer Layers */
+      multilayer_layers?: number[];
+      /** Multilayer Verbalizer Model */
+      multilayer_verbalizer_model?: string | null;
       /** Num Cuda Devices */
       num_cuda_devices: number;
       /** Probe Ms */
@@ -660,6 +670,8 @@ export interface components {
       source_adapter_gpu_slots?: number | null;
       /** Source Adapters */
       source_adapters?: string[];
+      /** Source Backend */
+      source_backend?: string | null;
       /** Source Device */
       source_device?: string | null;
       /** Source Fp8 */

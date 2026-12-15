@@ -265,6 +265,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from queue import Queue
 from typing import TYPE_CHECKING, Any, Literal
@@ -317,6 +318,7 @@ from startup_memory import (  # noqa: E402
     compute_serving_limits as _nla_compute_serving_limits,
 )
 from verbalizer import Verbalizer  # noqa: E402
+from vllm_source import VLLMSourceModel, parse_layer_list  # noqa: E402
 
 load_dotenv()
 
@@ -411,6 +413,27 @@ SOURCE_ADAPTERS = parse_adapter_specs(os.environ.get("NLA_SOURCE_ADAPTERS", ""))
 SOURCE_ADAPTER_GPU_SLOTS = int(os.environ.get("NLA_SOURCE_ADAPTER_GPU_SLOTS", "4"))
 if SOURCE_ADAPTER_GPU_SLOTS < 1:
     raise ValueError(f"NLA_SOURCE_ADAPTER_GPU_SLOTS must be >= 1, got {SOURCE_ADAPTER_GPU_SLOTS}")
+# Which library runs the source model: "hf" (transformers) or "vllm" (interp-engine's vLLM backend:
+# batched requests, fp8 on vLLM's own kernels, adapters through vLLM's multi-LoRA). See vllm_source.py.
+SOURCE_BACKEND = os.environ.get("NLA_SOURCE_BACKEND", "hf").strip().lower()
+if SOURCE_BACKEND not in ("hf", "vllm"):
+    raise ValueError(f"NLA_SOURCE_BACKEND must be 'hf' or 'vllm', got {SOURCE_BACKEND!r}")
+# The share of the GPU the vLLM source engine may take, weights and KV pool together, as
+# NLA_MEM_FRACTION is for the verbalizer.
+SOURCE_MEM_FRACTION = float(os.environ.get("NLA_SOURCE_MEM_FRACTION", "0.25"))
+_source_max_model_len_raw = os.environ.get("NLA_SOURCE_MAX_MODEL_LEN")
+SOURCE_MAX_MODEL_LEN: int | None = int(_source_max_model_len_raw) if _source_max_model_len_raw else None
+# A second NLA whose verbalizer reads the residual stream after every layer in NLA_MULTILAYER_LAYERS
+# ("8-35", or "8,12,16") at once, one injection slot per layer, and has no reconstructor. A request
+# picks it with `multilayer: true`. It needs the vLLM source, which reads all those layers in one pass.
+MULTILAYER_VERBALIZER_MODEL = os.environ.get("NLA_MULTILAYER_VERBALIZER_MODEL", "").strip()
+MULTILAYER_LAYERS = parse_layer_list(os.environ.get("NLA_MULTILAYER_LAYERS", ""))
+MULTILAYER_MEM_FRACTION = float(os.environ.get("NLA_MULTILAYER_MEM_FRACTION", "0.2"))
+if MULTILAYER_VERBALIZER_MODEL:
+    if not MULTILAYER_LAYERS:
+        raise ValueError("NLA_MULTILAYER_VERBALIZER_MODEL needs NLA_MULTILAYER_LAYERS, e.g. 8-35")
+    if SOURCE_BACKEND != "vllm":
+        raise ValueError("NLA_MULTILAYER_VERBALIZER_MODEL needs NLA_SOURCE_BACKEND=vllm")
 
 TP_SIZE = int(os.environ.get("NLA_TP_SIZE", "1"))
 MEM_FRACTION = float(os.environ.get("NLA_MEM_FRACTION", "0.38"))
@@ -654,7 +677,9 @@ if "NLA_MAX_CONCURRENT" not in os.environ:
 # Globals
 nla_client: NLAClient | Verbalizer | None = None
 nla_reconstructor: NLAReconstructor | None = None
-source_model: SourceModel | None = None
+source_model: SourceModel | VLLMSourceModel | None = None
+# The multilayer NLA's verbalizer, when NLA_MULTILAYER_VERBALIZER_MODEL is set.
+multilayer_client: Verbalizer | None = None
 
 
 # Accessors for the three model globals above, mirroring `Model.get_instance()` in
@@ -662,13 +687,13 @@ source_model: SourceModel | None = None
 # message, but these are what the shared helpers and the nested SSE generators use: a closure
 # cannot inherit its enclosing handler's narrowing of a global, so reading the global directly
 # there would turn "model not loaded" into an AttributeError 500 instead of this 503.
-def _require_source_model() -> SourceModel:
+def _require_source_model() -> SourceModel | VLLMSourceModel:
     if source_model is None:
         raise HTTPException(status_code=503, detail="Source model not loaded")
     return source_model
 
 
-def _check_adapter(model: SourceModel, adapter: str | None) -> None:
+def _check_adapter(model: SourceModel | VLLMSourceModel, adapter: str | None) -> None:
     """400 unless `adapter` is None or one this server was started with."""
     if adapter is None:
         return
@@ -682,6 +707,19 @@ def _require_client() -> NLAClient | Verbalizer:
     if nla_client is None:
         raise HTTPException(status_code=503, detail="NLA client not loaded")
     return nla_client
+
+
+def _require_multilayer_client() -> Verbalizer:
+    if multilayer_client is None:
+        raise HTTPException(status_code=400, detail="This server has no multilayer NLA.")
+    return multilayer_client
+
+
+async def _extract(model: SourceModel | VLLMSourceModel, text: str, adapter: str | None) -> list[dict]:
+    """``model.extract``: awaited on vLLM, on a worker thread for transformers, whose forward blocks."""
+    if isinstance(model, VLLMSourceModel):
+        return await model.extract(text, adapter)
+    return await asyncio.to_thread(model.extract, text, adapter)
 
 
 # Request gates. Constructed here rather than left as None until lifespan() so they are never
@@ -736,7 +774,7 @@ def _log_per_device_vram(label: str, indices: list[int]) -> None:
 
 
 def load_models():
-    global nla_client, nla_reconstructor, source_model
+    global nla_client, nla_reconstructor, source_model, multilayer_client
 
     n_cuda = _num_cuda_devices()
     cuda_idxs_for_models: list[int] = []
@@ -810,6 +848,20 @@ def load_models():
     if is_cuda:
         _log_per_device_vram("after verbalizer", cuda_idxs_for_models)
 
+    if MULTILAYER_VERBALIZER_MODEL:
+        if VERBALIZER_BACKEND == "sglang":
+            raise ValueError("The multilayer NLA runs on the engine verbalizer, not NLA_VERBALIZER_BACKEND=sglang")
+        print(
+            f"Loading multilayer NLA verbalizer: {MULTILAYER_VERBALIZER_MODEL} "
+            f"({len(MULTILAYER_LAYERS)} slots, layers {MULTILAYER_LAYERS}, mem_fraction={MULTILAYER_MEM_FRACTION})"
+        )
+        multilayer_client = Verbalizer(
+            MULTILAYER_VERBALIZER_MODEL,
+            backend=VERBALIZER_BACKEND,
+            num_slots=len(MULTILAYER_LAYERS),
+            **{**verbalizer_kwargs, "nla_config": None, "mem_fraction_static": MULTILAYER_MEM_FRACTION},
+        )
+
     if RECONSTRUCTOR_MODEL:
         print(
             f"Loading NLA reconstructor: {RECONSTRUCTOR_MODEL} "
@@ -857,33 +909,47 @@ def load_models():
         else:
             print(
                 f"Loading source model: {SOURCE_MODEL} "
-                f"(device={SOURCE_DEVICE}, layer {extraction_layer}, "
+                f"(backend={SOURCE_BACKEND}, device={SOURCE_DEVICE}, layer {extraction_layer}, "
                 f"truncate={TRUNCATE_SOURCE}, fp8={FP8_SOURCE})"
             )
-            try:
-                source_model = SourceModel(
+            if SOURCE_BACKEND == "vllm":
+                # Not under a try: a pod set up for this engine that cannot start it, or cannot fetch
+                # an adapter, is a bad pod config and should stop here.
+                source_model = VLLMSourceModel(
                     SOURCE_MODEL,
                     layer_index=extraction_layer,
-                    device=SOURCE_DEVICE,
-                    dtype=resolve_dtype_for_device(SOURCE_DEVICE),
-                    truncate=TRUNCATE_SOURCE,
+                    read_layers=MULTILAYER_LAYERS if multilayer_client is not None else (),
                     fp8=FP8_SOURCE,
-                )
-            except Exception as e:
-                print(f"Failed to load source model: {e}")
-                print("/extract endpoint will be unavailable")
-
-            # Outside the try above on purpose: a configured adapter that cannot load is a bad pod
-            # config, and serving without it would answer its requests with a 400 that blames the
-            # caller.
-            if source_model is not None and SOURCE_ADAPTERS:
-                source_model.adapters = SourceAdapters(
-                    source_model.model,
-                    SOURCE_ADAPTERS,
-                    device=SOURCE_DEVICE,
-                    dtype=resolve_dtype_for_device(SOURCE_DEVICE),
+                    mem_fraction=SOURCE_MEM_FRACTION,
+                    max_model_len=SOURCE_MAX_MODEL_LEN,
+                    adapters=SOURCE_ADAPTERS,
                     gpu_slots=SOURCE_ADAPTER_GPU_SLOTS,
                 )
+            else:
+                try:
+                    source_model = SourceModel(
+                        SOURCE_MODEL,
+                        layer_index=extraction_layer,
+                        device=SOURCE_DEVICE,
+                        dtype=resolve_dtype_for_device(SOURCE_DEVICE),
+                        truncate=TRUNCATE_SOURCE,
+                        fp8=FP8_SOURCE,
+                    )
+                except Exception as e:
+                    print(f"Failed to load source model: {e}")
+                    print("/extract endpoint will be unavailable")
+
+                # Outside the try above on purpose: a configured adapter that cannot load is a bad pod
+                # config, and serving without it would answer its requests with a 400 that blames the
+                # caller.
+                if isinstance(source_model, SourceModel) and SOURCE_ADAPTERS:
+                    source_model.adapters = SourceAdapters(
+                        source_model.model,
+                        SOURCE_ADAPTERS,
+                        device=SOURCE_DEVICE,
+                        dtype=resolve_dtype_for_device(SOURCE_DEVICE),
+                        gpu_slots=SOURCE_ADAPTER_GPU_SLOTS,
+                    )
 
             if is_cuda:
                 _log_per_device_vram("after source model", cuda_idxs_for_models)
@@ -928,7 +994,10 @@ def _print_ready_banner(elapsed_seconds: float) -> None:
             f"verbalizer: {verb_status} @ {VERBALIZER_DEVICE} "
             f"(backend={nla_client.backend if nla_client is not None else VERBALIZER_BACKEND})",
             f"reconstructor: {recon_status} @ {RECONSTRUCTOR_DEVICE}",
-            f"source: {source_status} @ {SOURCE_DEVICE}",
+            f"source: {source_status} @ {SOURCE_DEVICE} (backend={SOURCE_BACKEND})",
+            f"multilayer NLA: {MULTILAYER_VERBALIZER_MODEL} on layers {MULTILAYER_LAYERS}"
+            if multilayer_client is not None
+            else "multilayer NLA: none",
             f"source adapters: {len(SOURCE_ADAPTERS)} ({SOURCE_ADAPTER_GPU_SLOTS} on the GPU at most)",
             f"concurrency: source={SOURCE_MAX_CONCURRENT} "
             f"explain={MAX_CONCURRENT_EXPLAINS} verbalizer={MAX_CONCURRENT} "
@@ -942,7 +1011,7 @@ def _print_ready_banner(elapsed_seconds: float) -> None:
 async def lifespan(app: FastAPI):
     global _source_semaphore, _explain_semaphore, _verbalizer_semaphore
     global _reconstructor_semaphore, _describe_semaphore
-    global nla_client, nla_reconstructor, source_model
+    global nla_client, nla_reconstructor, source_model, multilayer_client
     startup_started_at = time.monotonic()
     _source_semaphore = asyncio.Semaphore(SOURCE_MAX_CONCURRENT)
     _explain_semaphore = asyncio.Semaphore(MAX_CONCURRENT_EXPLAINS)
@@ -959,6 +1028,16 @@ async def lifespan(app: FastAPI):
         print("[NLA] warming verbalizer...")
         await nla_client.aload()
         print(f"[NLA] verbalizer warm in {time.monotonic() - _warm_t0:.1f}s")
+    if multilayer_client is not None:
+        _warm_t0 = time.monotonic()
+        print("[NLA] warming multilayer verbalizer...")
+        await multilayer_client.aload()
+        print(f"[NLA] multilayer verbalizer warm in {time.monotonic() - _warm_t0:.1f}s")
+    if isinstance(source_model, VLLMSourceModel):
+        _warm_t0 = time.monotonic()
+        print("[NLA] starting the vLLM source model...")
+        await source_model.aload()
+        print(f"[NLA] vLLM source model up in {time.monotonic() - _warm_t0:.1f}s")
     print(f"[NLA] source-model concurrency gate: max={SOURCE_MAX_CONCURRENT} (NLA_SOURCE_MAX_CONCURRENT)")
     print(f"[NLA] /explain concurrency gate: max={MAX_CONCURRENT_EXPLAINS} (NLA_MAX_CONCURRENT_EXPLAINS)")
     print(f"[NLA] verbalizer fan-out gate (server-wide): max={MAX_CONCURRENT} (NLA_MAX_CONCURRENT)")
@@ -970,6 +1049,11 @@ async def lifespan(app: FastAPI):
     if nla_client is not None:
         nla_client.shutdown()
         nla_client = None
+    if multilayer_client is not None:
+        multilayer_client.shutdown()
+        multilayer_client = None
+    if isinstance(source_model, VLLMSourceModel):
+        source_model.shutdown()
     nla_reconstructor = None
     source_model = None
 
@@ -1395,6 +1479,14 @@ class ExplainRequest(_ChatTemplateMixin, _SamplingKnobs, _AdapterMixin):
         description="Process token positions in reverse order (last to first)",
     )
     stream: bool = Field(default=False, description="Stream results as SSE events")
+    multilayer: bool = Field(
+        default=False,
+        description=(
+            "Explain with the multilayer NLA: each position's residual stream after every layer in "
+            "`multilayer_layers` (GET /health) at once, with no reconstruction score. Refused unless "
+            "the server loaded one."
+        ),
+    )
 
 
 class ExplainResult(NlaSchema):
@@ -1562,6 +1654,9 @@ class HealthResponse(NlaSchema):
     # LoRA adapters a request may name in `adapter`, and how many fit on the GPU at once.
     source_adapters: list[str] = Field(default_factory=list)
     source_adapter_gpu_slots: int | None = None
+    source_backend: str | None = None
+    multilayer_verbalizer_model: str | None = None
+    multilayer_layers: list[int] = Field(default_factory=list)
     completion_available: bool
     num_cuda_devices: int
     max_concurrent: int
@@ -1819,6 +1914,17 @@ class _TokenIdStreamer(BaseStreamer):
         self.queue.put(None)
 
 
+async def _queue_ids(queue: Queue) -> AsyncIterator[int]:
+    """The token ids a ``generate()`` thread pushes onto ``queue``, up to its closing None."""
+    loop = asyncio.get_running_loop()
+    while True:
+        # Block in a worker thread so we don't stall the event loop.
+        tid = await loop.run_in_executor(None, queue.get)
+        if tid is None:
+            return
+        yield tid
+
+
 def _sampling_kwargs(sampling: SamplingSettings, prompt_len: int) -> dict:
     """`generate()` keywords for the resolved settings; the engine's translation, shared with
     the graph server."""
@@ -1829,7 +1935,9 @@ def _source_terminal_token_ids() -> set[int]:
     """`terminal_token_ids` bound to the loaded source model."""
     if source_model is None:
         return set()
-    return terminal_token_ids(source_model.tokenizer, source_model.model)
+    # The vLLM source carries its own generation_config, where the HF one's model does.
+    config_holder = source_model if isinstance(source_model, VLLMSourceModel) else source_model.model
+    return terminal_token_ids(source_model.tokenizer, config_holder)
 
 
 @app.post("/completion", responses={200: {"model": TokenizeResponse}})
@@ -1881,6 +1989,7 @@ async def completion(req: CompletionRequest):
     if not req.stream:
 
         def _do_generate() -> list[int]:
+            assert isinstance(model, SourceModel)
             input_ids = torch.tensor([prompt_ids], device=model.device)
             with torch.inference_mode(), model.adapter_scope(req.adapter):
                 gen_ids = model.model.generate(
@@ -1895,7 +2004,13 @@ async def completion(req: CompletionRequest):
             return ids_out
 
         async with _source_semaphore:
-            all_ids = await asyncio.to_thread(_do_generate)
+            if isinstance(model, VLLMSourceModel):
+                generated = model.generate_ids(
+                    prompt_ids, max_new_tokens=completion_tokens, sampling=sampling, adapter=req.adapter
+                )
+                all_ids = prompt_ids + [tid async for tid in generated]
+            else:
+                all_ids = await asyncio.to_thread(_do_generate)
 
         full_text = model.tokenizer.decode(all_ids, skip_special_tokens=False)
 
@@ -1911,27 +2026,36 @@ async def completion(req: CompletionRequest):
     # release in the event_stream's finally so we hold it for the full
     # generation lifetime.
     await _source_semaphore.acquire()
+    thread: threading.Thread | None = None
     try:
-        input_ids = torch.tensor([prompt_ids], device=model.device)
-        streamer = _TokenIdStreamer()
+        new_ids: AsyncIterator[int]
+        if isinstance(model, VLLMSourceModel):
+            new_ids = model.generate_ids(
+                prompt_ids, max_new_tokens=completion_tokens, sampling=sampling, adapter=req.adapter
+            )
+        else:
+            hf_model = model
+            input_ids = torch.tensor([prompt_ids], device=model.device)
+            streamer = _TokenIdStreamer()
 
-        def _run_generate() -> None:
-            try:
-                with torch.inference_mode(), model.adapter_scope(req.adapter):
-                    model.model.generate(
-                        input_ids,
-                        max_new_tokens=completion_tokens,
-                        streamer=streamer,
-                        **_sampling_kwargs(sampling, prompt_length),
-                    )
-            except Exception:
-                logger.exception("/completion: generation thread failed")
-            finally:
-                # Make sure consumers wake up even if generate() errors out.
-                streamer.queue.put(None)
+            def _run_generate() -> None:
+                try:
+                    with torch.inference_mode(), hf_model.adapter_scope(req.adapter):
+                        hf_model.model.generate(
+                            input_ids,
+                            max_new_tokens=completion_tokens,
+                            streamer=streamer,
+                            **_sampling_kwargs(sampling, prompt_length),
+                        )
+                except Exception:
+                    logger.exception("/completion: generation thread failed")
+                finally:
+                    # Make sure consumers wake up even if generate() errors out.
+                    streamer.queue.put(None)
 
-        thread = threading.Thread(target=_run_generate, daemon=True)
-        thread.start()
+            thread = threading.Thread(target=_run_generate, daemon=True)
+            thread.start()
+            new_ids = _queue_ids(streamer.queue)
     except BaseException:
         _source_semaphore.release()
         raise
@@ -1944,7 +2068,6 @@ async def completion(req: CompletionRequest):
             )
             yield f"data: {prompt_event.model_dump_json()}\n\n"
 
-            loop = asyncio.get_running_loop()
             all_ids = list(prompt_ids)
             position = prompt_length
             # Per-stream byte-fragment buffer. Generated ids may form a
@@ -2044,11 +2167,7 @@ async def completion(req: CompletionRequest):
                     token_info.section = "footer" if token_info.token_id in terminal_ids else "content"
                 return token_info
 
-            while True:
-                # Block in a worker thread so we don't stall the event loop.
-                tid = await loop.run_in_executor(None, streamer.queue.get)
-                if tid is None:
-                    break
+            async for tid in new_ids:
                 all_ids.append(tid)
                 pending_ids.append(tid)
                 pending_positions.append(position)
@@ -2063,10 +2182,15 @@ async def completion(req: CompletionRequest):
             yield f"data: {CompletionDoneFrame(text=full_text).model_dump_json()}\n\n"
             yield "data: [DONE]\n\n"
         finally:
-            # Don't block forever if the client disconnects mid-stream.
-            await asyncio.get_running_loop().run_in_executor(None, thread.join, 30.0)
-            if model.device.startswith("cuda"):
-                torch.cuda.empty_cache()
+            # On a disconnect this ends the vLLM request rather than letting it run to the end.
+            aclose = getattr(new_ids, "aclose", None)
+            if aclose is not None:
+                await aclose()
+            if thread is not None:
+                # Don't block forever if the client disconnects mid-stream.
+                await asyncio.get_running_loop().run_in_executor(None, thread.join, 30.0)
+                if model.device.startswith("cuda"):
+                    torch.cuda.empty_cache()
             _source_semaphore.release()
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
@@ -2156,6 +2280,9 @@ def _health_body() -> HealthResponse:
         source_device=source_model.device if source_model is not None else None,
         source_adapters=source_model.adapters.names if source_model and source_model.adapters else [],
         source_adapter_gpu_slots=(source_model.adapters.gpu_slots if source_model and source_model.adapters else None),
+        source_backend=SOURCE_BACKEND if source_model is not None else None,
+        multilayer_verbalizer_model=MULTILAYER_VERBALIZER_MODEL if multilayer_client is not None else None,
+        multilayer_layers=MULTILAYER_LAYERS if multilayer_client is not None else [],
         completion_available=source_model is not None and not source_model.truncated,
         num_cuda_devices=_num_cuda_devices(),
         max_concurrent=MAX_CONCURRENT,
@@ -2503,6 +2630,7 @@ async def _generate_explain_result(
     *,
     is_generated: bool = False,
     batcher: _ReconstructionBatcher | None = None,
+    client: NLAClient | Verbalizer | None = None,
 ) -> ExplainResult:
     """Generate a single ExplainResult for a token position.
 
@@ -2516,7 +2644,7 @@ async def _generate_explain_result(
     needs_skip = batcher is not None
     try:
         t0 = time.perf_counter()
-        description = await _require_client().async_generate(
+        description = await (client or _require_client()).async_generate(
             v,
             sampling=sampling,
             max_new_tokens=req.max_new_tokens,
@@ -2536,7 +2664,7 @@ async def _generate_explain_result(
                 f"/explain: [{i + 1}/{n}] scored mse={mse:.3f} cos={cos:.3f} "
                 f"in {time.perf_counter() - t0:.2f}s (batched)"
             )
-        elif nla_reconstructor is not None:
+        elif nla_reconstructor is not None and not req.multilayer:
             t0 = time.perf_counter()
             mse, cos = nla_reconstructor.score(description, v)
             logger.info(
@@ -2614,7 +2742,7 @@ async def _explain_inner(req: ExplainRequest):
     # Bound once here rather than read from the globals below: /explain streams through nested
     # generators, and a closure can't inherit the caller's `is None` narrowing.
     model = _require_source_model()
-    client = _require_client()
+    client = _require_multilayer_client() if req.multilayer else _require_client()
     _check_adapter(model, req.adapter)
     t_total = time.perf_counter()
 
@@ -2624,13 +2752,18 @@ async def _explain_inner(req: ExplainRequest):
         f"/explain start: text_len={len(text)} text={text[:80]!r}... "
         f"messages={len(req.messages) if req.messages else 0} "
         f"positions={req.positions} reverse={req.reverse} "
-        f"stream={req.stream} sampling={sampling} adapter={req.adapter} "
+        f"stream={req.stream} sampling={sampling} adapter={req.adapter} multilayer={req.multilayer} "
         f"max_new_tokens={req.max_new_tokens}"
     )
 
     t0 = time.perf_counter()
     async with _source_semaphore:
-        tokens = await asyncio.to_thread(model.extract, text, req.adapter)
+        if req.multilayer:
+            # Startup refuses a multilayer NLA without the vLLM source.
+            assert isinstance(model, VLLMSourceModel)
+            tokens = await model.extract_layers(text, req.adapter, MULTILAYER_LAYERS)
+        else:
+            tokens = await _extract(model, text, req.adapter)
     if not tokens:
         raise HTTPException(status_code=400, detail="No tokens extracted")
     n_tokens = len(tokens)
@@ -2691,7 +2824,7 @@ async def _explain_inner(req: ExplainRequest):
                 verb_sema = _verbalizer_semaphore
                 batcher = (
                     _ReconstructionBatcher(nla_reconstructor, n, RECONSTRUCTION_BATCH_SIZE)
-                    if nla_reconstructor is not None
+                    if nla_reconstructor is not None and not req.multilayer
                     else None
                 )
 
@@ -2794,7 +2927,7 @@ async def _explain_inner(req: ExplainRequest):
     verb_sema = _verbalizer_semaphore
     batcher = (
         _ReconstructionBatcher(nla_reconstructor, n, RECONSTRUCTION_BATCH_SIZE)
-        if nla_reconstructor is not None
+        if nla_reconstructor is not None and not req.multilayer
         else None
     )
 
@@ -2813,6 +2946,7 @@ async def _explain_inner(req: ExplainRequest):
                 sampling,
                 is_generated=idx >= prompt_length,
                 batcher=batcher,
+                client=client,
             )
         )
         for i, idx in enumerate(indices)
@@ -2844,7 +2978,7 @@ async def extract(req: ExtractRequest):
 
     t0 = time.perf_counter()
     async with _source_semaphore:
-        results = await asyncio.to_thread(source_model.extract, text, req.adapter)
+        results = await _extract(source_model, text, req.adapter)
     logger.info(f"/extract: {len(results)} tokens in {time.perf_counter() - t0:.2f}s")
 
     return ExtractResponse(

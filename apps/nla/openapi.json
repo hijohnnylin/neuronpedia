@@ -521,6 +521,12 @@
             "description": "Structured chat messages. When set, the server applies the model's chat template (ignoring `text`) and returns per-token spans.",
             "title": "Messages"
           },
+          "multilayer": {
+            "default": false,
+            "description": "Explain with the multilayer NLA: each position's residual stream after every layer in `multilayer_layers` (GET /health) at once, with no reconstruction score. Refused unless the server loaded one.",
+            "title": "Multilayer",
+            "type": "boolean"
+          },
           "positions": {
             "anyOf": [
               {
@@ -999,6 +1005,24 @@
             "title": "Max Describe Requests",
             "type": "integer"
           },
+          "multilayer_layers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Multilayer Layers",
+            "type": "array"
+          },
+          "multilayer_verbalizer_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multilayer Verbalizer Model"
+          },
           "num_cuda_devices": {
             "title": "Num Cuda Devices",
             "type": "integer"
@@ -1072,6 +1096,17 @@
             },
             "title": "Source Adapters",
             "type": "array"
+          },
+          "source_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Backend"
           },
           "source_device": {
             "anyOf": [

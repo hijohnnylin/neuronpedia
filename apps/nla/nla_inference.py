@@ -145,6 +145,7 @@ class NLAConfig:
     injection_right_neighbor_id: int
     verbalizer_prompt_template: str
     injection_scale: float
+    num_slots: int = 1  # activation vectors in one prompt, each at its own injection token
 
 
 _DOWNLOAD_ATTEMPTS = 3
@@ -158,10 +159,18 @@ def resolve_checkpoint_path(model_path: str) -> str:
       - HF hub ID like 'kitft/nla-qwen2.5-7b-actor-step2000'
       - HF hub ID and a folder in it, like 'marco-bazzani/Qwen3-8B-nla:ar', for a repo that keeps
         one model at its root and another in a folder. Only that folder is downloaded.
+      - HF hub ID pinned to a revision, like 'marco-bazzani/nla-qwen3-8b-multilayer@d8978a7'
     """
     if Path(model_path).is_dir():
         _sanitize_tokenizer_config(model_path)
         return model_path
+    model_path, _, revision = model_path.partition("@")
+    if revision:
+        local_path = _download_with_retries(
+            model_path, revision=revision, ignore_patterns=["original/*", "consolidated.*"]
+        )
+        _sanitize_tokenizer_config(local_path)
+        return local_path
     repo, _, folder = model_path.partition(":")
     if folder:
         local_path = str(Path(_download_with_retries(repo, allow_patterns=[f"{folder}/*"])) / folder)
@@ -282,6 +291,7 @@ def load_nla_config(
     checkpoint_dir: str | Path,
     tokenizer: Any,
     injection_scale_override: float | None = None,
+    num_slots: int = 1,
 ) -> NLAConfig:
     """Parse {checkpoint_dir}/nla_meta.yaml and assert against live tokenizer."""
     meta_path = Path(checkpoint_dir) / "nla_meta.yaml"
@@ -328,6 +338,7 @@ def load_nla_config(
         injection_right_neighbor_id=t["injection_right_neighbor_id"],
         verbalizer_prompt_template=verbalizer_template,
         injection_scale=float(inj_scale),
+        num_slots=num_slots,
     )
 
     _validate_config_against_tokenizer(cfg, tokenizer)
@@ -365,17 +376,20 @@ def _validate_config_against_tokenizer(cfg: NLAConfig, tokenizer: Any) -> None:
     )
     assert live_inj[0] != tokenizer.unk_token_id, f"{cfg.injection_char!r} maps to UNK"
 
-    content = cfg.verbalizer_prompt_template.format(injection_char=cfg.injection_char)
+    content = cfg.verbalizer_prompt_template.format(injection_char=cfg.injection_char * cfg.num_slots)
     ids = _tokenize_chat_with_merges(tokenizer, content)
     matches = [i for i, tok in enumerate(ids) if tok == cfg.injection_token_id]
-    assert len(matches) == 1, f"injection token appears {len(matches)}x in canonical prompt (expected 1)."
-    p = matches[0]
-    assert 0 < p < len(ids) - 1
+    assert len(matches) == cfg.num_slots, (
+        f"injection token appears {len(matches)}x in canonical prompt (expected {cfg.num_slots})."
+    )
+    p, last = matches[0], matches[-1]
+    assert last - p == cfg.num_slots - 1, "the injection tokens are not consecutive"
+    assert p > 0 and last < len(ids) - 1
     assert ids[p - 1] == cfg.injection_left_neighbor_id, (
         f"left neighbor drift: {ids[p - 1]} vs config {cfg.injection_left_neighbor_id}"
     )
-    assert ids[p + 1] == cfg.injection_right_neighbor_id, (
-        f"right neighbor drift: {ids[p + 1]} vs config {cfg.injection_right_neighbor_id}"
+    assert ids[last + 1] == cfg.injection_right_neighbor_id, (
+        f"right neighbor drift: {ids[last + 1]} vs config {cfg.injection_right_neighbor_id}"
     )
 
 
@@ -452,7 +466,8 @@ def inject_at_marked_positions(
     for b, p in (input_ids == inj_id).nonzero().tolist():
         if p == 0 or p == seq_len - 1:
             continue
-        if input_ids[b, p - 1] != left_id or input_ids[b, p + 1] != right_id:
+        # Inside a run of injection tokens, the neighbors are injection tokens.
+        if input_ids[b, p - 1] not in (left_id, inj_id) or input_ids[b, p + 1] not in (right_id, inj_id):
             continue
         out[b, p] = vectors[vec_idx]
         vec_idx += 1
@@ -489,10 +504,10 @@ def build_injected_embeds(
     device-neutral.
     """
     if prompt_content is None:
-        content = cfg.verbalizer_prompt_template.format(injection_char=cfg.injection_char)
+        content = cfg.verbalizer_prompt_template.format(injection_char=cfg.injection_char * cfg.num_slots)
     else:
         assert INJECT_PLACEHOLDER in prompt_content, f"custom prompt must contain {INJECT_PLACEHOLDER!r}"
-        content = prompt_content.replace(INJECT_PLACEHOLDER, cfg.injection_char)
+        content = prompt_content.replace(INJECT_PLACEHOLDER, cfg.injection_char * cfg.num_slots)
 
     input_ids = _tokenize_chat_with_merges(tokenizer, content)
     ids_t = torch.tensor(input_ids, dtype=torch.long).unsqueeze(0)
@@ -501,7 +516,7 @@ def build_injected_embeds(
         embeds = (embed(ids_t.to(embed.weight.device)) * embed_scale).float()
 
     assert torch.isfinite(v_raw).all(), "activation has NaN/Inf"
-    v_scaled = normalize_activation(v_raw.float().view(1, -1), cfg.injection_scale)
+    v_scaled = normalize_activation(v_raw.float().view(cfg.num_slots, -1), cfg.injection_scale)
 
     return inject_at_marked_positions(
         ids_t,

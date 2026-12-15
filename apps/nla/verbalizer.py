@@ -95,6 +95,7 @@ class Verbalizer:
         cuda_graph_max_bs: int | None = None,
         enable_torch_compile: bool = False,
         max_model_len: int | None = None,
+        num_slots: int = 1,
     ):
         local_path = resolve_checkpoint_path(verbalizer_model_path)
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -107,7 +108,12 @@ class Verbalizer:
         if nla_config is not None:
             self.cfg = nla_config
         else:
-            self.cfg = load_nla_config(local_path, self.tokenizer, injection_scale_override=injection_scale_override)
+            self.cfg = load_nla_config(
+                local_path,
+                self.tokenizer,
+                injection_scale_override=injection_scale_override,
+                num_slots=num_slots,
+            )
 
         # Embedding table for injection (CPU is fine; tiny).
         self.embed = load_embedding_only(local_path, dtype=torch.bfloat16).to(embed_device)
@@ -211,7 +217,7 @@ class Verbalizer:
         try:
             # A zero activation is safe: normalize_activation clamps the norm.
             await self.async_generate(
-                np.zeros(self.cfg.d_model, dtype=np.float32),
+                np.zeros(self.cfg.d_model * self.cfg.num_slots, dtype=np.float32),
                 extract_explanation=False,
                 sampling=self.sampling_settings(temperature=0.0),
                 max_new_tokens=1,
@@ -244,7 +250,8 @@ class Verbalizer:
         ``generate_steps_from_embeds`` takes; each backend casts to its own dtype.
         """
         v = torch.as_tensor(np.asarray(activation, dtype=np.float32))
-        assert v.numel() == self.cfg.d_model, f"activation length {v.numel()} != d_model {self.cfg.d_model}"
+        want = self.cfg.d_model * self.cfg.num_slots
+        assert v.numel() == want, f"activation length {v.numel()} != {self.cfg.num_slots} x d_model = {want}"
         injected = build_injected_embeds(self.cfg, self.tokenizer, self.embed, self.embed_scale, v, prompt)
         return injected[0].contiguous()
 
