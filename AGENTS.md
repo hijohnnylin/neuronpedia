@@ -138,8 +138,10 @@ it across the boundary any more — so a rule change in one is worth mirroring i
 ## The database: never migrate one that already has data
 
 The schema is `apps/webapp/prisma/schema.prisma` and migrations are committed under
-`apps/webapp/prisma/migrations/`. Editing the schema is fine. **Applying it to a database that
-already exists is not yours to do.**
+`apps/webapp/prisma/migrations/`. Editing the schema and writing its migration file are fine.
+**Applying either to a database that already exists is not yours to do.** Production applies
+committed migrations itself: the deploy build runs `prisma migrate deploy`, so a schema change
+ships with its migration in the same commit, or the new code runs against a database without it.
 
 Two commands are always safe: `prisma generate`, which rewrites the client types and touches no
 database (already part of `npm run dev`, so you rarely invoke it), and `make db-status`, which is
@@ -152,8 +154,9 @@ non-zero as soon as it finds a single user table, so the `&&` is what makes this
 
 Never run, and never wrap in a script an agent will run:
 
-- `prisma migrate dev` (and the `migrate:*` npm scripts) — writes a new migration file against one
-  developer's local database, which is how the committed history and production drift apart
+- `prisma migrate dev` (and the `migrate:*` npm scripts) against any database you did not start
+  yourself for this — it applies to that database, can offer to reset it, and writes the migration
+  from that one developer's state, which is how the committed history and production drift apart
 - `prisma migrate reset` / `make db-reset` — drops the database outright
 - `prisma db push` / the `db:push` script — applies the schema with no migration file. It creates
   tables but never runs a migration's data steps, so any backfill is skipped and the new tables
@@ -166,9 +169,29 @@ Never run, and never wrap in a script an agent will run:
   effect of building. Use `npm run build:simple`, or `make webapp-build`, which runs
   `build:localhost` and touches no database.
 
-So when a schema change is needed on an existing database: edit `schema.prisma`, run
-`prisma generate` so the types compile, and stop there. Say that a migration is required and let a
-human create and apply it.
+### Writing a migration
+
+Write the migration from the committed history, never from a database that has data. Start a
+throwaway Postgres of your own (an empty cluster on a free port; the migrations need the `vector`
+extension), then:
+
+1. Generate the SQL with `prisma migrate diff --from-migrations prisma/migrations
+   --to-schema-datamodel prisma/schema.prisma --shadow-database-url <throwaway> --script`, and save
+   it as `prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql`. (`prisma migrate dev
+   --create-only` against the same throwaway database does the same.) The diff also prints
+   `CREATE EXTENSION IF NOT EXISTS "vector"` every time; leave that line out, as the other
+   migrations do.
+2. Verify it: apply the whole history with `prisma migrate deploy` to a fresh, empty throwaway
+   database, then `prisma migrate diff --from-url <that database> --to-schema-datamodel
+   prisma/schema.prisma --exit-code` must exit 0, meaning no drift.
+3. Read the SQL before you commit it, and ask a human to review it when it can lose or rewrite
+   data or lock a large table: a `DROP` of a table or column, a type change, `NOT NULL` without a
+   default, a backfill or other data step, a rename (Prisma writes it as a drop and an add), or a
+   new index on a big table, which blocks writes while it builds and may need a hand-edited
+   `CREATE INDEX CONCURRENTLY` in a migration of its own.
+
+Then stop: commit the schema and its migration together, say that the change migrates production
+when it deploys, and let a human decide when that happens.
 
 ## GPU servers are database rows
 
