@@ -312,6 +312,7 @@ from nla_inference import (  # noqa: E402
     make_nla_config,
     resolve_dtype_for_device,
 )
+from source_adapters import SourceAdapters, parse_adapter_specs  # noqa: E402
 from startup_memory import (  # noqa: E402
     compute_serving_limits as _nla_compute_serving_limits,
 )
@@ -403,6 +404,13 @@ VERBALIZER_MODEL = os.environ.get("NLA_VERBALIZER_MODEL", "kitft/nla-qwen2.5-7b-
 VERBALIZER_BACKEND = os.environ.get("NLA_VERBALIZER_BACKEND", "auto").strip().lower()
 RECONSTRUCTOR_MODEL = os.environ.get("NLA_RECONSTRUCTOR_MODEL", "kitft/nla-qwen2.5-7b-critic-step4200")
 SOURCE_MODEL = os.environ.get("NLA_SOURCE_MODEL", "Qwen/Qwen2.5-7B-Instruct")
+# LoRA adapters of the source model that a request may name, as `name=repo[@revision],...`. Parsed
+# here so a malformed list stops the server before it loads anything. See source_adapters.py.
+SOURCE_ADAPTERS = parse_adapter_specs(os.environ.get("NLA_SOURCE_ADAPTERS", ""))
+# How many of them may be on the GPU at once; the rest wait in CPU memory.
+SOURCE_ADAPTER_GPU_SLOTS = int(os.environ.get("NLA_SOURCE_ADAPTER_GPU_SLOTS", "4"))
+if SOURCE_ADAPTER_GPU_SLOTS < 1:
+    raise ValueError(f"NLA_SOURCE_ADAPTER_GPU_SLOTS must be >= 1, got {SOURCE_ADAPTER_GPU_SLOTS}")
 
 TP_SIZE = int(os.environ.get("NLA_TP_SIZE", "1"))
 MEM_FRACTION = float(os.environ.get("NLA_MEM_FRACTION", "0.38"))
@@ -660,6 +668,16 @@ def _require_source_model() -> SourceModel:
     return source_model
 
 
+def _check_adapter(model: SourceModel, adapter: str | None) -> None:
+    """400 unless `adapter` is None or one this server was started with."""
+    if adapter is None:
+        return
+    names = model.adapters.names if model.adapters is not None else []
+    if adapter not in names:
+        allowed = ", ".join(names) if names else "none"
+        raise HTTPException(status_code=400, detail=f"Unknown adapter {adapter!r}. This server has: {allowed}.")
+
+
 def _require_client() -> NLAClient | Verbalizer:
     if nla_client is None:
         raise HTTPException(status_code=503, detail="NLA client not loaded")
@@ -855,6 +873,18 @@ def load_models():
                 print(f"Failed to load source model: {e}")
                 print("/extract endpoint will be unavailable")
 
+            # Outside the try above on purpose: a configured adapter that cannot load is a bad pod
+            # config, and serving without it would answer its requests with a 400 that blames the
+            # caller.
+            if source_model is not None and SOURCE_ADAPTERS:
+                source_model.adapters = SourceAdapters(
+                    source_model.model,
+                    SOURCE_ADAPTERS,
+                    device=SOURCE_DEVICE,
+                    dtype=resolve_dtype_for_device(SOURCE_DEVICE),
+                    gpu_slots=SOURCE_ADAPTER_GPU_SLOTS,
+                )
+
             if is_cuda:
                 _log_per_device_vram("after source model", cuda_idxs_for_models)
 
@@ -899,6 +929,7 @@ def _print_ready_banner(elapsed_seconds: float) -> None:
             f"(backend={nla_client.backend if nla_client is not None else VERBALIZER_BACKEND})",
             f"reconstructor: {recon_status} @ {RECONSTRUCTOR_DEVICE}",
             f"source: {source_status} @ {SOURCE_DEVICE}",
+            f"source adapters: {len(SOURCE_ADAPTERS)} ({SOURCE_ADAPTER_GPU_SLOTS} on the GPU at most)",
             f"concurrency: source={SOURCE_MAX_CONCURRENT} "
             f"explain={MAX_CONCURRENT_EXPLAINS} verbalizer={MAX_CONCURRENT} "
             f"score={RECONSTRUCTOR_MAX_CONCURRENT} describe={MAX_DESCRIBE_REQUESTS}",
@@ -1188,6 +1219,19 @@ class _ChatTemplateMixin(NlaSchema):
     enable_thinking: bool | None = Field(default=None)
 
 
+class _AdapterMixin(NlaSchema):
+    """For endpoints that run the source model, which can run with a LoRA adapter."""
+
+    adapter: str | None = Field(
+        default=None,
+        description=(
+            "Name of a LoRA adapter of the source model to read activations from (and, on "
+            "/completion, to generate with), from `source_adapters` in GET /health. Omit for the "
+            "base model. Names that the server was not started with are refused."
+        ),
+    )
+
+
 class TokenizeRequest(_ChatTemplateMixin):
     text: str | None = Field(
         default=None,
@@ -1196,7 +1240,7 @@ class TokenizeRequest(_ChatTemplateMixin):
     )
 
 
-class CompletionRequest(_ChatTemplateMixin, _SamplingKnobs):
+class CompletionRequest(_ChatTemplateMixin, _SamplingKnobs, _AdapterMixin):
     text: str | None = Field(
         default=None,
         description="Prompt text to extend (or provide `messages`).",
@@ -1307,7 +1351,7 @@ class TokenizeResponse(NlaSchema):
     )
 
 
-class ExtractRequest(_ChatTemplateMixin):
+class ExtractRequest(_ChatTemplateMixin, _AdapterMixin):
     text: str | None = Field(
         default=None,
         description="Input text to extract activations from (or provide `messages`).",
@@ -1328,7 +1372,7 @@ class ExtractResponse(NlaSchema):
     tokens: list[TokenActivation]
 
 
-class ExplainRequest(_ChatTemplateMixin, _SamplingKnobs):
+class ExplainRequest(_ChatTemplateMixin, _SamplingKnobs, _AdapterMixin):
     text: str | None = Field(
         default=None,
         description="Input text to extract activations from (or provide `messages`).",
@@ -1515,6 +1559,9 @@ class HealthResponse(NlaSchema):
     source_truncated: bool | None = None
     source_fp8: bool | None = None
     source_device: str | None = None
+    # LoRA adapters a request may name in `adapter`, and how many fit on the GPU at once.
+    source_adapters: list[str] = Field(default_factory=list)
+    source_adapter_gpu_slots: int | None = None
     completion_available: bool
     num_cuda_devices: int
     max_concurrent: int
@@ -1792,6 +1839,7 @@ async def completion(req: CompletionRequest):
     incrementally as SSE events.
     """
     model = _require_source_model()
+    _check_adapter(model, req.adapter)
     if model.truncated:
         raise HTTPException(
             status_code=503,
@@ -1834,7 +1882,7 @@ async def completion(req: CompletionRequest):
 
         def _do_generate() -> list[int]:
             input_ids = torch.tensor([prompt_ids], device=model.device)
-            with torch.inference_mode():
+            with torch.inference_mode(), model.adapter_scope(req.adapter):
                 gen_ids = model.model.generate(
                     input_ids,
                     max_new_tokens=completion_tokens,
@@ -1869,7 +1917,7 @@ async def completion(req: CompletionRequest):
 
         def _run_generate() -> None:
             try:
-                with torch.inference_mode():
+                with torch.inference_mode(), model.adapter_scope(req.adapter):
                     model.model.generate(
                         input_ids,
                         max_new_tokens=completion_tokens,
@@ -2106,6 +2154,8 @@ def _health_body() -> HealthResponse:
         source_truncated=source_model.truncated if source_model is not None else None,
         source_fp8=source_model.fp8 if source_model is not None else None,
         source_device=source_model.device if source_model is not None else None,
+        source_adapters=source_model.adapters.names if source_model and source_model.adapters else [],
+        source_adapter_gpu_slots=(source_model.adapters.gpu_slots if source_model and source_model.adapters else None),
         completion_available=source_model is not None and not source_model.truncated,
         num_cuda_devices=_num_cuda_devices(),
         max_concurrent=MAX_CONCURRENT,
@@ -2565,6 +2615,7 @@ async def _explain_inner(req: ExplainRequest):
     # generators, and a closure can't inherit the caller's `is None` narrowing.
     model = _require_source_model()
     client = _require_client()
+    _check_adapter(model, req.adapter)
     t_total = time.perf_counter()
 
     text, spans = _resolve_text_and_spans(req)
@@ -2573,13 +2624,13 @@ async def _explain_inner(req: ExplainRequest):
         f"/explain start: text_len={len(text)} text={text[:80]!r}... "
         f"messages={len(req.messages) if req.messages else 0} "
         f"positions={req.positions} reverse={req.reverse} "
-        f"stream={req.stream} sampling={sampling} "
+        f"stream={req.stream} sampling={sampling} adapter={req.adapter} "
         f"max_new_tokens={req.max_new_tokens}"
     )
 
     t0 = time.perf_counter()
     async with _source_semaphore:
-        tokens = await asyncio.to_thread(model.extract, text)
+        tokens = await asyncio.to_thread(model.extract, text, req.adapter)
     if not tokens:
         raise HTTPException(status_code=400, detail="No tokens extracted")
     n_tokens = len(tokens)
@@ -2786,13 +2837,14 @@ async def extract(req: ExtractRequest):
     """Extract per-token activation vectors from the source model."""
     if source_model is None:
         raise HTTPException(status_code=503, detail="Source model not loaded")
+    _check_adapter(source_model, req.adapter)
 
     text, _ = _resolve_text_and_spans(req)
-    logger.info(f"/extract: text={text[:80]!r}...")
+    logger.info(f"/extract: adapter={req.adapter} text={text[:80]!r}...")
 
     t0 = time.perf_counter()
     async with _source_semaphore:
-        results = await asyncio.to_thread(source_model.extract, text)
+        results = await asyncio.to_thread(source_model.extract, text, req.adapter)
     logger.info(f"/extract: {len(results)} tokens in {time.perf_counter() - t0:.2f}s")
 
     return ExtractResponse(

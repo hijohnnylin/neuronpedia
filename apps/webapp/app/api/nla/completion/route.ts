@@ -2,6 +2,7 @@ import { ApiError, upstreamError } from '@/lib/api-error';
 import type { TokenizeResponse } from '@/lib/api/nla-types';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
+import { adapterField, parseNlaAdapter } from '@/lib/nla-adapters';
 import { ChatMessage, isChatMessageArray } from '@/lib/nla-chat-template';
 import { MAX_COMPLETION_TOKENS, MAX_TEXT_LENGTH, NLA_ENABLE_THINKING } from '@/lib/nla-constants';
 import { OpenAIClientFactory } from '@/lib/openai-client';
@@ -373,6 +374,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     nlaSourceId,
     messages,
     add_generation_prompt: addGenerationPrompt,
+    adapter: rawAdapter,
   } = body as {
     text?: string;
     completion_tokens?: number;
@@ -382,7 +384,11 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     nlaSourceId?: string;
     messages?: unknown;
     add_generation_prompt?: boolean;
+    adapter?: unknown;
   };
+  const adapter = parseNlaAdapter(modelId, nlaSourceId, rawAdapter);
+  // OpenRouter serves the base model only, so a reply in an adapter's voice comes from the NLA server.
+  const useOpenRouter = !adapter && shouldUseOpenRouterForCompletion(modelId);
 
   const effectiveCompletionTokens = Math.min(completionTokens ?? 0, MAX_COMPLETION_TOKENS);
   const effectiveTemperature = temperature ?? 0.7;
@@ -416,13 +422,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   // and we have an OpenRouter mapping, this is the path researchers hit.
   // Always uses OpenRouter so the wire format and provider are consistent
   // across API calls. Returns canonical NLA-tokenized positions.
-  if (
-    !wantsStream &&
-    shouldUseOpenRouterForCompletion(modelId) &&
-    effectiveCompletionTokens > 0 &&
-    hasMessages &&
-    modelId
-  ) {
+  if (!wantsStream && useOpenRouter && effectiveCompletionTokens > 0 && hasMessages && modelId) {
     const model = await prisma.model.findUnique({ where: { id: modelId } });
     if (!model?.openRouterId) {
       return NextResponse.json({ error: `Model ${modelId} has no openRouterId configured` }, { status: 400 });
@@ -441,13 +441,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   // Mirrors the previous behavior: the chat UI passes `stream: true` plus
   // `messages` and gets SSE prompt/token events. Same provider-routing
   // rules as the non-streaming API path (must have an openRouterId).
-  if (
-    shouldUseOpenRouterForCompletion(modelId) &&
-    effectiveCompletionTokens > 0 &&
-    wantsStream &&
-    hasMessages &&
-    modelId
-  ) {
+  if (useOpenRouter && effectiveCompletionTokens > 0 && wantsStream && hasMessages && modelId) {
     const model = await prisma.model.findUnique({ where: { id: modelId } });
     if (!model?.openRouterId) {
       return NextResponse.json({ error: `Model ${modelId} has no openRouterId configured` }, { status: 400 });
@@ -474,6 +468,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         completion_tokens: effectiveCompletionTokens,
         temperature: effectiveTemperature,
         stream: wantsStream,
+        ...adapterField(adapter),
       }),
       streaming: wantsStream,
     });

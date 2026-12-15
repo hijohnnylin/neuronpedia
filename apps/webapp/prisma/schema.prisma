@@ -1461,10 +1461,13 @@ model NlaExplainCache {
   tokens          String[] @default([])
   resultJson      String
   createdAt       DateTime @default(now())
+  // LoRA adapter of the source model whose activations were read (see lib/nla-adapters.ts).
+  // '' for the base model. Part of the key: the same text gives other activations under an adapter.
+  adapter         String   @default("")
 
   explainShares NlaExplainShare[]
 
-  @@unique([textHash, numCompletionTokens, temperature, modelId, nlaSourceId, sortedPositions], name: "nla_explain_cache_key")
+  @@unique([textHash, numCompletionTokens, temperature, modelId, nlaSourceId, sortedPositions, adapter], name: "nla_explain_cache_key")
   @@index([modelId, nlaSourceId])
   @@index([modelId])
 }

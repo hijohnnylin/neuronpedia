@@ -40,3 +40,22 @@ def test_raises_after_the_last_attempt(tmp_path: Path, monkeypatch: pytest.Monke
     with pytest.raises(RuntimeError, match="CAS Client Error"):
         nla_inference.resolve_checkpoint_path("org/model")
     assert fake.calls == nla_inference._DOWNLOAD_ATTEMPTS
+
+
+def test_downloads_only_the_named_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "ar").mkdir()
+    calls: list[dict] = []
+
+    def fake(repo: str, **kwargs: object) -> str:
+        calls.append({"repo": repo, **kwargs})
+        return str(tmp_path)
+
+    monkeypatch.setattr(nla_inference, "snapshot_download", fake)
+    assert nla_inference.resolve_checkpoint_path("org/model:ar") == str(tmp_path / "ar")
+    assert calls == [{"repo": "org/model", "allow_patterns": ["ar/*"]}]
+
+
+def test_a_missing_folder_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nla_inference, "snapshot_download", lambda *_a, **_k: str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="no folder 'ar'"):
+        nla_inference.resolve_checkpoint_path("org/model:ar")

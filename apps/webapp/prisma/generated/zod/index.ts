@@ -156,7 +156,7 @@ export const ProblemNodeLogScalarFieldEnumSchema = z.enum(['id','timestamp','use
 
 export const NlaSourceScalarFieldEnumSchema = z.enum(['id','modelId','displayName','description','url','author','av','ar','layerNum','norm','createdAt']);
 
-export const NlaExplainCacheScalarFieldEnumSchema = z.enum(['id','text','textHash','numCompletionTokens','temperature','modelId','nlaSourceId','sortedPositions','tokens','resultJson','createdAt']);
+export const NlaExplainCacheScalarFieldEnumSchema = z.enum(['id','text','textHash','numCompletionTokens','temperature','modelId','nlaSourceId','sortedPositions','tokens','resultJson','createdAt','adapter']);
 
 export const NlaExplainShareScalarFieldEnumSchema = z.enum(['id','cacheId','position','paragraph','highlightStart','highlightEnd','comment','featured','featuredDisplayName','createdAt']);
 
@@ -3978,6 +3978,7 @@ export const NlaExplainCacheSchema = z.object({
   tokens: z.string().array(),
   resultJson: z.string(),
   createdAt: z.coerce.date(),
+  adapter: z.string(),
 })
 
 export type NlaExplainCache = z.infer<typeof NlaExplainCacheSchema>

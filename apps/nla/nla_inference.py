@@ -39,6 +39,7 @@ from safetensors.torch import load_file
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 from chat_template_spans import encode_with_special
+from source_adapters import SourceAdapters
 
 if TYPE_CHECKING:
     # sglang is the opt-in legacy verbalizer backend (NLA_VERBALIZER_BACKEND=sglang), installed
@@ -155,27 +156,38 @@ def resolve_checkpoint_path(model_path: str) -> str:
     Accepts:
       - Local directory path (returned as-is)
       - HF hub ID like 'kitft/nla-qwen2.5-7b-actor-step2000'
+      - HF hub ID and a folder in it, like 'marco-bazzani/Qwen3-8B-nla:ar', for a repo that keeps
+        one model at its root and another in a folder. Only that folder is downloaded.
     """
     if Path(model_path).is_dir():
         _sanitize_tokenizer_config(model_path)
         return model_path
+    repo, _, folder = model_path.partition(":")
+    if folder:
+        local_path = str(Path(_download_with_retries(repo, allow_patterns=[f"{folder}/*"])) / folder)
+        if not Path(local_path).is_dir():
+            raise FileNotFoundError(f"{repo} has no folder {folder!r}")
+        _sanitize_tokenizer_config(local_path)
+        return local_path
     # Treat as HF hub ID — snapshot_download caches locally.
     # Skip Meta's `original/consolidated.*.pth` shards: these are duplicates of
     # the HF-format `*.safetensors` weights we actually load, but ~17.6 GB each
     # (e.g. 8 × 17.6 GB = ~140 GB extra for a Llama-3.x-70B repo).
-    print(f"[NLA] Downloading {model_path} from HuggingFace Hub...")
+    local_path = _download_with_retries(model_path, ignore_patterns=["original/*", "consolidated.*"])
+    _sanitize_tokenizer_config(local_path)
+    return local_path
+
+
+def _download_with_retries(repo: str, **kwargs: Any) -> str:
+    print(f"[NLA] Downloading {repo} from HuggingFace Hub...")
     # The xet backend raises RuntimeError on a dropped connection. A retry resumes from the cache.
     for attempt in range(1, _DOWNLOAD_ATTEMPTS):
         try:
-            local_path = snapshot_download(model_path, ignore_patterns=["original/*", "consolidated.*"])
-            _sanitize_tokenizer_config(local_path)
-            return local_path
+            return snapshot_download(repo, **kwargs)
         except (RuntimeError, OSError) as e:
-            print(f"[NLA] Download of {model_path} failed ({e}); retry {attempt}/{_DOWNLOAD_ATTEMPTS - 1}")
+            print(f"[NLA] Download of {repo} failed ({e}); retry {attempt}/{_DOWNLOAD_ATTEMPTS - 1}")
             time.sleep(5 * attempt)
-    local_path = snapshot_download(model_path, ignore_patterns=["original/*", "consolidated.*"])
-    _sanitize_tokenizer_config(local_path)
-    return local_path
+    return snapshot_download(repo, **kwargs)
 
 
 def _sanitize_tokenizer_config(local_path: str) -> None:
@@ -1644,6 +1656,8 @@ class SourceModel:
         self.layer_index = layer_index
         self.truncated = truncate
         self.fp8 = fp8
+        # LoRA adapters a request may pick, set by the server after loading. None: base model only.
+        self.adapters: SourceAdapters | None = None
 
         print(f"[SourceModel] Loading {model_path} (layer {layer_index}, truncate={truncate}, fp8={fp8})...")
         self.tokenizer = _load_tokenizer(local_path)
@@ -1785,12 +1799,20 @@ class SourceModel:
             f"extract_layer={layer_index}  truncated={truncate}  fp8={fp8}"
         )
 
+    def adapter_scope(self, adapter: str | None) -> contextlib.AbstractContextManager[None]:
+        """Run this thread's forward passes with LoRA `adapter` (one of `self.adapters`), or the base model."""
+        if adapter is None:
+            return contextlib.nullcontext()
+        assert self.adapters is not None, "adapter requested but this source model has none"
+        return self.adapters.use(adapter)
+
     @torch.inference_mode()
-    def extract(self, text: str) -> list[dict]:
+    def extract(self, text: str, adapter: str | None = None) -> list[dict]:
         """Extract activation vectors at every token position.
 
         Returns list of {token, token_id, position, activation} dicts.
-        Activations are from the residual stream at self.layer_index.
+        Activations are from the residual stream at self.layer_index, of the base model or of
+        LoRA `adapter`.
 
         Tokenizes through ``encode_with_special`` so these positions stay 1:1 with the spans
         ``/explain`` computes for the same text — the two are compared by position downstream,
@@ -1803,7 +1825,8 @@ class SourceModel:
         capture: list[torch.Tensor] = []
         self._capture_local.target = capture
         try:
-            self.model(ids, use_cache=False)
+            with self.adapter_scope(adapter):
+                self.model(ids, use_cache=False)
         finally:
             self._capture_local.target = None
 

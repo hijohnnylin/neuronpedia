@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactTextareaAutosize from 'react-textarea-autosize';
+import NLAAdapterPicker from './nla-adapter-picker';
 import NLAInputChatAdvanced from './nla-input-chat-advanced';
 import NLAInputChatControls from './nla-input-chat-controls';
 import {
@@ -45,6 +46,9 @@ export default function NLAInputChat() {
     setChatMessages,
     selectedModelId: modelId,
     selectedNlaSource,
+    availableAdapters,
+    selectedAdapter,
+    handleAdapterChange,
     temperature,
     setTemperature,
     maxNewTokens,
@@ -1014,6 +1018,7 @@ export default function NLAInputChat() {
           stream: true,
           modelId: modelId || undefined,
           nlaSourceId: nlaSourceId || undefined,
+          adapter: selectedAdapter || undefined,
         }),
         signal: controller.signal,
       });
@@ -2059,6 +2064,16 @@ export default function NLAInputChat() {
           </div>
         </div>
       </div>
+
+      <NLAAdapterPicker
+        adapters={availableAdapters}
+        value={selectedAdapter}
+        disabled={isBusy}
+        onChange={(adapter) => {
+          if (hasMessages && !confirm('Switching the fine-tune starts a new chat. Continue?')) return;
+          handleAdapterChange(adapter);
+        }}
+      />
 
       {showAdvanced && (
         <NLAInputChatAdvanced

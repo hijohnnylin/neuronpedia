@@ -298,6 +298,11 @@ export interface components {
     /** CompletionRequest */
     CompletionRequest: {
       /**
+       * Adapter
+       * @description Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.
+       */
+      adapter?: string | null;
+      /**
        * Add Generation Prompt
        * @default true
        */
@@ -415,6 +420,11 @@ export interface components {
     };
     /** ExplainRequest */
     ExplainRequest: {
+      /**
+       * Adapter
+       * @description Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.
+       */
+      adapter?: string | null;
       /**
        * Add Generation Prompt
        * @default true
@@ -534,6 +544,11 @@ export interface components {
     /** ExtractRequest */
     ExtractRequest: {
       /**
+       * Adapter
+       * @description Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.
+       */
+      adapter?: string | null;
+      /**
        * Add Generation Prompt
        * @default true
        */
@@ -641,6 +656,10 @@ export interface components {
       reconstructor_int4?: boolean | null;
       /** Reconstructor Max Concurrent */
       reconstructor_max_concurrent: number;
+      /** Source Adapter Gpu Slots */
+      source_adapter_gpu_slots?: number | null;
+      /** Source Adapters */
+      source_adapters?: string[];
       /** Source Device */
       source_device?: string | null;
       /** Source Fp8 */

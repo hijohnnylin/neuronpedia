@@ -17,6 +17,7 @@ import {
   messageAllTokens,
   messageGroups,
 } from '@/app/[modelId]/nla/nla-utils';
+import { NlaAdapter, nlaAdaptersFor } from '@/lib/nla-adapters';
 import {
   DEFAULT_COMPLETION_TOKENS,
   LEGACY_TEMPLATE_FORMAT,
@@ -136,6 +137,10 @@ type NLAContextType = {
   selectedNlaSource: NlaSourceWithModel | undefined;
   handleModelChange: (newModelId: string) => void;
   handleSourceChange: (newSourceId: string) => void;
+  // fine-tune (LoRA) of the source model; '' is the base model
+  availableAdapters: NlaAdapter[];
+  selectedAdapter: string;
+  handleAdapterChange: (adapter: string) => void;
 
   // chat / input
   chatMessages: ChatMessage[];
@@ -442,6 +447,7 @@ export function NLAProvider({
 
   const [selectedModelId, setSelectedModelId] = useState<string>(modelId || modelIds[0] || '');
   const [selectedNlaSourceId, setSelectedNlaSourceId] = useState<string>('');
+  const [selectedAdapter, setSelectedAdapter] = useState<string>('');
 
   const resetResults = useCallback(() => {
     abortRef.current?.abort();
@@ -482,6 +488,7 @@ export function NLAProvider({
       //   if (!window.confirm('Switching models will clear the chat. Continue?')) return;
       // }
       setSelectedNlaSourceId(newSourceId);
+      setSelectedAdapter('');
       resetResults();
       setChatMessages([{ role: 'user', content: '' }]);
       const url = new URL(window.location.href);
@@ -500,6 +507,7 @@ export function NLAProvider({
       //   if (!window.confirm('Switching models will clear the chat. Continue?')) return;
       // }
       setSelectedModelId(newModelId);
+      setSelectedAdapter('');
       resetResults();
       setChatMessages([{ role: 'user', content: '' }]);
       const url = new URL(window.location.href);
@@ -530,6 +538,26 @@ export function NLAProvider({
   const selectedNlaSource = useMemo(
     () => nlaSources.find((s) => s.modelId === selectedModelId && s.id === selectedNlaSourceId),
     [nlaSources, selectedModelId, selectedNlaSourceId],
+  );
+
+  const availableAdapters = useMemo(
+    () => nlaAdaptersFor(selectedModelId, selectedNlaSource?.id),
+    [selectedModelId, selectedNlaSource],
+  );
+
+  // A new fine-tune means new replies and new activations, so it starts a new chat.
+  const handleAdapterChange = useCallback(
+    (adapter: string) => {
+      if (adapter === selectedAdapter) return;
+      setSelectedAdapter(adapter);
+      resetResults();
+      setChatMessages([{ role: 'user', content: '' }]);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('id');
+      url.searchParams.delete('position');
+      window.history.replaceState({}, '', url.toString());
+    },
+    [selectedAdapter, resetResults],
   );
 
   // Top-level chat-mode toggle: 'auto' = auto-explain after the user sends
@@ -1287,6 +1315,7 @@ export function NLAProvider({
             temperature,
             modelId: selectedModelId || undefined,
             nlaSourceId: effectiveSourceId || undefined,
+            adapter: selectedAdapter || undefined,
             positions: positionsArg,
             // The route defaults to non-streaming JSON for documented
             // external API consumers. The chat UI opts back into SSE
@@ -1479,6 +1508,7 @@ export function NLAProvider({
       chatMessages,
       selectedModelId,
       selectedNlaSource,
+      selectedAdapter,
       lastTokenizedText,
       tokenList,
       selectedTokenPositions,
@@ -1572,6 +1602,7 @@ export function NLAProvider({
           temperature: number;
           modelId: string;
           nlaSourceId: string;
+          adapter?: string;
           sortedPositions: number[];
           tokens: string[];
           resultJson: string;
@@ -1582,6 +1613,7 @@ export function NLAProvider({
           const match = nlaSources.find((s) => s.modelId === cache.modelId && s.id === cache.nlaSourceId);
           if (match) setSelectedNlaSourceId(match.id);
         }
+        setSelectedAdapter(cache.adapter ?? '');
         setTemperature(cache.temperature);
 
         // Parse the persisted explain payload. New-format rows carry structured
@@ -1885,6 +1917,9 @@ export function NLAProvider({
       selectedNlaSource,
       handleModelChange,
       handleSourceChange,
+      availableAdapters,
+      selectedAdapter,
+      handleAdapterChange,
       chatMessages,
       setChatMessages,
       inputMode,
@@ -1956,6 +1991,9 @@ export function NLAProvider({
       selectedNlaSource,
       handleModelChange,
       handleSourceChange,
+      availableAdapters,
+      selectedAdapter,
+      handleAdapterChange,
       chatMessages,
       inputMode,
       isChatStreaming,

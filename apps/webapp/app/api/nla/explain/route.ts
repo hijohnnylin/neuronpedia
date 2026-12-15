@@ -1,6 +1,7 @@
 import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
+import { adapterField, parseNlaAdapter } from '@/lib/nla-adapters';
 import { ChatMessage, isChatMessageArray } from '@/lib/nla-chat-template';
 import {
   EXPLAIN_MAX_NEW_TOKENS,
@@ -152,6 +153,7 @@ async function fetchPriorAggregate(args: {
   temperature: number;
   modelId: string;
   nlaSourceId: string;
+  adapter: string;
 }): Promise<PriorAggregate> {
   const textHash = nlaExplainTextHash(args.text);
   const rows = await prisma.nlaExplainCache.findMany({
@@ -160,6 +162,7 @@ async function fetchPriorAggregate(args: {
       temperature: args.temperature,
       modelId: args.modelId,
       nlaSourceId: args.nlaSourceId,
+      adapter: args.adapter,
       textHash,
     },
     orderBy: { createdAt: 'desc' },
@@ -204,6 +207,7 @@ async function upsertUnionRow(args: {
   temperature: number;
   modelId: string;
   nlaSourceId: string;
+  adapter: string;
   sortedPositions: number[];
   tokens: string[];
   results: ExplainResultRecord[];
@@ -236,6 +240,7 @@ async function upsertUnionRow(args: {
       temperature: args.temperature,
       modelId: args.modelId,
       nlaSourceId: args.nlaSourceId,
+      adapter: args.adapter,
       sortedPositions: { equals: args.sortedPositions },
       textHash,
     },
@@ -254,6 +259,7 @@ async function upsertUnionRow(args: {
       temperature: args.temperature,
       modelId: args.modelId,
       nlaSourceId: args.nlaSourceId,
+      adapter: args.adapter,
       sortedPositions: args.sortedPositions,
       tokens: args.tokens,
       resultJson,
@@ -267,6 +273,7 @@ async function fetchPriorFromCacheId(args: {
   temperature: number;
   modelId: string;
   nlaSourceId: string;
+  adapter: string;
   requestTokens: string[];
 }): Promise<PriorAggregate | null> {
   const row = await prisma.nlaExplainCache.findUnique({ where: { id: args.priorCacheId } });
@@ -280,6 +287,7 @@ async function fetchPriorFromCacheId(args: {
     row.temperature === args.temperature &&
     row.modelId === args.modelId &&
     row.nlaSourceId === args.nlaSourceId &&
+    row.adapter === args.adapter &&
     args.text.startsWith(row.text);
 
   // The new request's token list (if provided) MUST match the prior row's
@@ -467,6 +475,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     priorCacheId,
     stream,
     templateFormat,
+    adapter: rawAdapter,
   } = body as {
     text?: string;
     messages?: unknown;
@@ -479,7 +488,10 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     priorCacheId?: string;
     stream?: boolean;
     templateFormat?: string;
+    adapter?: unknown;
   };
+  // Checked against the source's allowlist before anything else runs.
+  const adapter = parseNlaAdapter(modelId, nlaSourceId, rawAdapter);
 
   // Structured turns + per-token spans to persist on the (new-format) cache row.
   const structuredMessages: ChatMessage[] | undefined = isChatMessageArray(messages) ? messages : undefined;
@@ -547,6 +559,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     sortedPositionsCount: sortedPositions.length,
     modelId: modelId ?? '',
     nlaSourceId: nlaSourceId ?? '',
+    adapter,
     temperature: temperature ?? 0.7,
     priorCacheId: priorCacheId ?? null,
   });
@@ -576,6 +589,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       temperature: effectiveTemperature,
       modelId: effectiveModelId,
       nlaSourceId: effectiveNlaSourceId,
+      adapter,
       sortedPositions: { equals: sortedPositions },
       textHash: requestTextHash,
     },
@@ -610,6 +624,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       temperature: effectiveTemperature,
       modelId: effectiveModelId,
       nlaSourceId: effectiveNlaSourceId,
+      adapter,
       requestTokens,
     });
     if (priorFromCacheId) prior = priorFromCacheId;
@@ -624,6 +639,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     temperature: effectiveTemperature,
     modelId: effectiveModelId,
     nlaSourceId: effectiveNlaSourceId,
+    adapter,
   });
   prior = mergePriorAggregates(prior, exactTextPrior);
 
@@ -673,6 +689,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       temperature: effectiveTemperature,
       modelId: effectiveModelId,
       nlaSourceId: effectiveNlaSourceId,
+      adapter,
       sortedPositions,
       tokens: tokensToStore,
       results,
@@ -697,6 +714,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       stream: true,
       positions: missing,
       max_new_tokens: EXPLAIN_MAX_NEW_TOKENS,
+      ...adapterField(adapter),
     }),
     streaming: true,
   });
@@ -738,6 +756,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
           temperature: effectiveTemperature,
           modelId: effectiveModelId,
           nlaSourceId: effectiveNlaSourceId,
+          adapter,
           sortedPositions,
           tokens: tokensToStore,
           results: orderedResults,
@@ -783,6 +802,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         temperature: effectiveTemperature,
         modelId: effectiveModelId,
         nlaSourceId: effectiveNlaSourceId,
+        adapter,
         sortedPositions,
         tokens: tokensToStore,
         results: orderedResults,

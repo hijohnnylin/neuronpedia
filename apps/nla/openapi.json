@@ -176,6 +176,18 @@
       },
       "CompletionRequest": {
         "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.",
+            "title": "Adapter"
+          },
           "add_generation_prompt": {
             "default": true,
             "title": "Add Generation Prompt",
@@ -453,6 +465,18 @@
       },
       "ExplainRequest": {
         "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.",
+            "title": "Adapter"
+          },
           "add_generation_prompt": {
             "default": true,
             "title": "Add Generation Prompt",
@@ -746,6 +770,18 @@
       },
       "ExtractRequest": {
         "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of a LoRA adapter of the source model to read activations from (and, on /completion, to generate with), from `source_adapters` in GET /health. Omit for the base model. Names that the server was not started with are refused.",
+            "title": "Adapter"
+          },
           "add_generation_prompt": {
             "default": true,
             "title": "Add Generation Prompt",
@@ -1018,6 +1054,24 @@
           "reconstructor_max_concurrent": {
             "title": "Reconstructor Max Concurrent",
             "type": "integer"
+          },
+          "source_adapter_gpu_slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Adapter Gpu Slots"
+          },
+          "source_adapters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Adapters",
+            "type": "array"
           },
           "source_device": {
             "anyOf": [

@@ -2,6 +2,7 @@ import { ApiError, badRequest, toErrorResponse, upstreamError } from '@/lib/api-
 import type { TokenizeResponse } from '@/lib/api/nla-types';
 import { prisma } from '@/lib/db';
 import { nlaFetch } from '@/lib/db/nla-source';
+import { parseNlaAdapter } from '@/lib/nla-adapters';
 import { ChatMessage, isChatMessageArray } from '@/lib/nla-chat-template';
 import { MAX_COMMENT_LENGTH, MAX_TEXT_LENGTH, NLA_ENABLE_THINKING } from '@/lib/nla-constants';
 import { selectSharePositions, sharePosition } from '@/lib/nla-share-positions';
@@ -126,7 +127,14 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 });
 
 async function createShare(body: unknown, request: NextRequest): Promise<NextResponse> {
-  const { modelId, nlaSourceId, messages, comment, position } = (body ?? {}) as Record<string, unknown>;
+  const {
+    modelId,
+    nlaSourceId,
+    messages,
+    comment,
+    position,
+    adapter: rawAdapter,
+  } = (body ?? {}) as Record<string, unknown>;
   if (typeof modelId !== 'string' || !modelId || typeof nlaSourceId !== 'string' || !nlaSourceId) {
     return fail(400, 'Both modelId and nlaSourceId are required. See GET /api/nla/sources for valid pairs.');
   }
@@ -142,6 +150,7 @@ async function createShare(body: unknown, request: NextRequest): Promise<NextRes
   if (position !== undefined && !(Number.isInteger(position) && (position as number) >= 0)) {
     return fail(400, 'position must be a non-negative integer.');
   }
+  const adapter = parseNlaAdapter(modelId, nlaSourceId, rawAdapter);
 
   const { text, tokens } = await tokenize(modelId, nlaSourceId, messages);
   if (typeof position === 'number' && position >= tokens.length) {
@@ -158,6 +167,7 @@ async function createShare(body: unknown, request: NextRequest): Promise<NextRes
         text,
         messages,
         positions,
+        ...(adapter ? { adapter } : {}),
         tokens: tokens.map((t) => t.token),
         tokenSpans: tokens.map((t) => ({
           position: t.position,

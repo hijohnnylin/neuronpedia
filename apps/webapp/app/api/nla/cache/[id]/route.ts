@@ -10,6 +10,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       temperature: true,
       modelId: true,
       nlaSourceId: true,
+      adapter: true,
       sortedPositions: true,
       tokens: true,
       resultJson: true,
