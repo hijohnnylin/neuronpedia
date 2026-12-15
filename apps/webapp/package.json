@@ -217,6 +217,9 @@
     "nodemailer": "$nodemailer",
     "openai": {
       "zod": "$zod"
+    },
+    "webpack-bundle-analyzer": {
+      "ws": "^7.5.15"
     }
   }
 }
