@@ -17,6 +17,7 @@ import {
   getIndexFromFeatureAndGraph,
   getLayerFromOldSchema0Feature,
   isHideLayer,
+  LEGACY_QWEN3_4B_FEATURES_BASE_URL,
   nodeTypeHasFeatureDetail,
   parseGraphClerps,
   parseGraphSupernodes,
@@ -820,13 +821,13 @@ export function GraphProvider({
           }
         });
     } else if (selectedModelId === 'qwen3-4b') {
-      // these are the mntss skip transcoders
+      // legacy Piotrowski & Hanna skip-transcoder features, mirrored to our bucket
       const featureDetails = await fetchInBatches(
         formattedData.nodes,
         (d: CLTGraphNode, signal?: AbortSignal) => {
           if (nodeTypeHasFeatureDetail(d)) {
             return fetchFeatureDetailFromBaseURL(
-              `https://d1fk9w8oratjix.cloudfront.net/features/Qwen3-4B/qwen3-4b-${d.layer}`,
+              `${LEGACY_QWEN3_4B_FEATURES_BASE_URL}/qwen3-4b-${d.layer}`,
               d.feature.toString(),
               signal,
             );

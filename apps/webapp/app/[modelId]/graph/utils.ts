@@ -18,6 +18,8 @@ import {
 
 // TODO: make this an env variable
 export const NP_GRAPH_BUCKET = 'neuronpedia-attrib';
+// legacy (pre-schema-version) qwen3-4b graphs: Piotrowski & Hanna skip-transcoder feature files, mirrored to our bucket
+export const LEGACY_QWEN3_4B_FEATURES_BASE_URL = `https://${NP_GRAPH_BUCKET}.s3.us-east-1.amazonaws.com/features/Qwen3-4B`;
 export const ANT_BUCKET_URL = 'https://transformer-circuits.pub/2025/attribution-graphs';
 export const MAX_GRAPH_UPLOAD_SIZE_BYTES = 100 * 1024 * 1024;
 
