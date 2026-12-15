@@ -1214,6 +1214,10 @@ export default function NLAInputChat() {
       return msg.role === 'assistant' && originalIdx === chatMessages.length - 1 && isChatStreaming;
     });
   const hasMessages = visibleMessages.length > 0;
+  const onAdapterPick = (adapter: string) => {
+    if (hasMessages && !confirm('Switching the fine-tune starts a new chat. Continue?')) return;
+    handleAdapterChange(adapter);
+  };
   // Map a visible-message index to its corresponding token group. The
   // tokenizer was fed only the cleaned messages, so the indices line up
   // 1:1 with `visibleMessages` entries that have content; entries that are
@@ -1970,6 +1974,12 @@ export default function NLAInputChat() {
 
       <div className="mt-0 flex flex-row items-end gap-x-2">
         <div className="relative flex flex-1 flex-col rounded-xl border border-sky-100 bg-white px-1.5 py-1.5 shadow-md">
+          <NLAAdapterPicker
+            adapters={availableAdapters}
+            value={selectedAdapter}
+            disabled={isBusy}
+            onChange={onAdapterPick}
+          />
           <ReactTextareaAutosize
             value={typedText}
             onChange={(e) => setTypedText(e.target.value)}
@@ -2064,16 +2074,6 @@ export default function NLAInputChat() {
           </div>
         </div>
       </div>
-
-      <NLAAdapterPicker
-        adapters={availableAdapters}
-        value={selectedAdapter}
-        disabled={isBusy}
-        onChange={(adapter) => {
-          if (hasMessages && !confirm('Switching the fine-tune starts a new chat. Continue?')) return;
-          handleAdapterChange(adapter);
-        }}
-      />
 
       {showAdvanced && (
         <NLAInputChatAdvanced

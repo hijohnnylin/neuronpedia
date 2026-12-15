@@ -105,8 +105,57 @@ const NLA_MODEL_TOGGLE_OPTIONS = [
     ),
   },
   {
+    modelId: 'qwen3-8b',
+    displayName: 'Qwen 8B',
+    // Phones show one Qwen tab, this one (Qwen 1.5B is hidden there).
+    shortName: 'Qwen',
+    layer: 24,
+    url: '/qwen3-8b/nla',
+    hoverInfo: (
+      <div className="flex flex-col gap-y-1.5">
+        <p>
+          <strong>Model:</strong> <code>Qwen3 8B</code>, with 20 optional Taboo fine-tunes
+        </p>
+        <p>
+          <strong>Activation Verbalizer:</strong>{' '}
+          <a href="https://huggingface.co/marco-bazzani/Qwen3-8B-nla" target="_blank" rel="noopener noreferrer">
+            <code className="text-sky-600 hover:underline">marco-bazzani/Qwen3-8B-nla</code>
+          </a>
+        </p>
+        <p>
+          <strong>Activation Reconstructor:</strong>{' '}
+          <a
+            href="https://huggingface.co/marco-bazzani/Qwen3-8B-nla/tree/main/ar"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <code className="text-sky-600 hover:underline">marco-bazzani/Qwen3-8B-nla/ar</code>
+          </a>
+        </p>
+        <p className="flex flex-col gap-y-1">
+          <strong>Deployment</strong>
+          <ul className="ml-4 list-inside list-disc">
+            <li>
+              <strong>Source Model:</strong> <code>fp8-quantized</code>
+            </li>
+            <li>
+              <strong>Verbalizer:</strong> <code>bfloat16</code>
+            </li>
+            <li>
+              <strong>Reconstructor*:</strong> <code>fp8-quantized</code>
+            </li>
+          </ul>
+        </p>
+        <p className="max-w-[320px] text-[10px] leading-tight text-slate-500">
+          *Quantization may have non-insignificant effects on the reconstructor&apos;s RMSE scores. Use with caution.
+        </p>
+      </div>
+    ),
+  },
+  {
     modelId: 'qwen2.5-1.5b-it',
     displayName: 'Qwen 1.5B',
+    hideOnPhone: true,
     layer: 18,
     url: '/qwen2.5-1.5b-it/nla',
     hoverInfo: (
@@ -152,6 +201,9 @@ const NLA_MODEL_TOGGLE_OPTIONS = [
     ),
   },
 ] as const;
+
+// Index of the last tab shown on phones, which takes the right-hand rounded corner there.
+const lastPhoneTab = NLA_MODEL_TOGGLE_OPTIONS.reduce((last, opt, i) => ('hideOnPhone' in opt ? last : i), 0);
 
 export default function NLAExplainer() {
   const {
@@ -322,19 +374,21 @@ export default function NLAExplainer() {
                 }}
                 aria-label="Model"
               >
-                {NLA_MODEL_TOGGLE_OPTIONS.map((opt) => (
+                {NLA_MODEL_TOGGLE_OPTIONS.map((opt, i) => (
                   <ToggleGroup.Item
                     key={opt.modelId}
                     value={opt.modelId}
                     aria-label={`${opt.displayName} (Layer ${opt.layer})`}
-                    className="relative flex cursor-pointer items-center justify-center border bg-white px-2 text-[11px] font-medium text-slate-500 transition-colors first:rounded-l-lg last:rounded-r-lg hover:border-sky-700 hover:bg-sky-100 data-[state=on]:border data-[state=on]:border-sky-700 data-[state=on]:bg-sky-700 data-[state=off]:text-slate-500 data-[state=on]:text-white sm:gap-x-2 sm:px-5"
+                    className={`relative ${'hideOnPhone' in opt ? 'hidden sm:flex' : 'flex'} ${i === lastPhoneTab ? 'max-sm:rounded-r-lg' : ''} cursor-pointer items-center justify-center whitespace-nowrap border bg-white px-2 text-[11px] font-medium text-slate-500 transition-colors first:rounded-l-lg last:rounded-r-lg hover:border-sky-700 hover:bg-sky-100 data-[state=on]:border data-[state=on]:border-sky-700 data-[state=on]:bg-sky-700 data-[state=off]:text-slate-500 data-[state=on]:text-white sm:gap-x-2 sm:px-5`}
                   >
-                    {/* Split displayName by space */}
-                    <span className="sm:hidden">{opt.displayName.split(' ')[0]}</span>
+                    {/* Phones show a short name: the first word unless the option sets one */}
+                    <span className="sm:hidden">
+                      {'shortName' in opt ? opt.shortName : opt.displayName.split(' ')[0]}
+                    </span>
                     <span className="hidden sm:inline">{opt.displayName}</span>
 
-                    <div className="hidden items-center justify-center gap-x-1 sm:flex">
-                      <span className="text-[8px] font-medium uppercase transition-colors">Layer {opt.layer}</span>
+                    <div className="hidden items-center justify-center gap-x-1 lg:flex">
+                      <span className="text-[8px] font-medium uppercase transition-colors">L{opt.layer}</span>
                     </div>
                     <CustomTooltip
                       side="bottom"
@@ -358,11 +412,17 @@ export default function NLAExplainer() {
                   </ToggleGroup.Item>
                 ))}
               </ToggleGroup.Root>
-              <div className="mt-1 flex w-full flex-row items-end justify-end gap-x-[0px] gap-y-[1px] rounded-lg sm:-mt-5 sm:justify-center sm:rounded-2xl sm:bg-slate-200 sm:px-2 sm:py-2 sm:pt-5">
-                <div className="flex w-full max-w-[calc(100dvw-90px)] flex-row items-center justify-center gap-x-[0px] gap-y-[1px] divide-x divide-slate-200 overflow-x-scroll rounded-lg border border-slate-200 sm:w-auto sm:max-w-none sm:overflow-hidden sm:rounded-xl sm:border-none">
+              <div
+                className={`mt-1 flex w-full flex-row items-end ${demosForModel.length === 0 ? 'justify-center' : 'justify-end'} gap-x-[0px] gap-y-[1px] rounded-lg sm:-mt-5 sm:justify-center sm:rounded-2xl sm:bg-slate-200 sm:px-2 sm:py-2 sm:pt-5`}
+              >
+                {/* No demo presets: skip the empty strip, so phones show Free Chat alone and centered. */}
+                <div
+                  className={`${demosForModel.length === 0 ? 'hidden' : 'flex'} w-full max-w-[calc(100dvw-90px)] flex-row items-center justify-center gap-x-[0px] gap-y-[1px] divide-x divide-slate-200 overflow-x-scroll rounded-lg border border-slate-200 sm:w-auto sm:max-w-none sm:overflow-hidden sm:rounded-xl sm:border-none`}
+                >
                   {demosForModel.map((demo, index) => {
                     const label = demo.featuredDisplayName ?? demo.shareId;
                     const isActive = activeDemoCacheId === demo.cacheId;
+                    // Phones drop the last demo to fit, but only when there are enough to spare one.
                     return (
                       <button
                         key={demo.shareId}
@@ -378,7 +438,7 @@ export default function NLAExplainer() {
                           )
                         }
                         disabled={isBusy}
-                        className={`${index === demosForModel.length - 1 ? 'hidden sm:flex' : ''} flex-1 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:w-[105px] sm:min-w-[105px] sm:max-w-[105px] sm:flex-auto ${
+                        className={`${demosForModel.length >= 4 && index === demosForModel.length - 1 ? 'hidden sm:flex' : ''} flex-1 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:w-[105px] sm:min-w-[105px] sm:max-w-[105px] sm:flex-auto ${
                           isActive
                             ? 'border-sky-500 bg-sky-700 text-white'
                             : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-100'
@@ -420,7 +480,7 @@ export default function NLAExplainer() {
                   type="button"
                   onClick={() => handleClear({ pinFreeChatDemo: true })}
                   disabled={isBusy}
-                  className={`ml-1 rounded-lg border border-slate-200 px-1 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:ml-2 sm:w-[90px] sm:min-w-[90px] sm:max-w-[90px] sm:rounded-xl sm:border-none sm:py-1.5 ${
+                  className={`${demosForModel.length === 0 ? '' : 'ml-1'} rounded-lg border border-slate-200 px-1 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:ml-2 sm:w-[90px] sm:min-w-[90px] sm:max-w-[90px] sm:rounded-xl sm:border-none sm:py-1.5 ${
                     activeDemoCacheId === NLA_FREE_CHAT_DEMO_CACHE_ID
                       ? 'border-sky-500 bg-sky-700 text-white'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-100'
