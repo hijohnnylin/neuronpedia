@@ -11,7 +11,8 @@ export default function HomeDemoVideo({ src }: { src: string }) {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
-      video.play();
+      // play() rejects (NotAllowedError) when the browser's autoplay policy blocks it; leave the video paused.
+      video.play().catch(() => setIsPlaying(false));
     } else {
       video.pause();
     }

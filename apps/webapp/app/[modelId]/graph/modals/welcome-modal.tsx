@@ -45,7 +45,9 @@ export default function WelcomeModal({ hasSlug, showGenerateModal }: { hasSlug: 
 
   function playVideoDemo(step: number) {
     const video = document.getElementById(`video-${step}`) as HTMLVideoElement;
-    video.play();
+    video?.play().catch(() => {
+      // Blocked by the browser's autoplay policy; the user can still press play on the controls.
+    });
   }
 
   const steps = [
