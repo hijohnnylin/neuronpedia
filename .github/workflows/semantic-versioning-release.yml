@@ -20,6 +20,12 @@ on:
 permissions:
   contents: write
 
+# Queue runs instead of running them side by side: each run tags the next version after the
+# latest tag it can see, so two pushes released at once would both pick the same tag.
+concurrency:
+  group: semantic-release
+  cancel-in-progress: false
+
 jobs:
   version:
     name: Semantic Versioning and Release
