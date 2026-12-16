@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
 from neuronpedia_graph.chat_prompt import (
+    NoChatTemplateError,
     learn_turn_delimiters,
     parse_chat_prompt,
     render_prompt_from_messages,
@@ -512,7 +513,10 @@ def resolve_prompt(prompt: str, messages: list[GraphChatMessage] | None) -> str:
     template, which is dict-based; ``chat_prompt`` stays free of our wire models.
     """
     if messages:
-        return render_prompt_from_messages(model.tokenizer, [message.model_dump() for message in messages])
+        try:
+            return render_prompt_from_messages(model.tokenizer, [message.model_dump() for message in messages])
+        except NoChatTemplateError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
     return prompt
 
 

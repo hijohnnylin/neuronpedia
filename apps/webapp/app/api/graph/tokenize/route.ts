@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { getModelById } from '@/lib/db/model';
 import {
   getGraphTokenize,
@@ -194,6 +195,10 @@ export async function POST(request: Request) {
     console.error('Error in tokenize route:', error);
     if (error instanceof yup.ValidationError) {
       return NextResponse.json({ error: 'Validation error', details: error.errors }, { status: 400 });
+    }
+    // A request the graph server rejected as the caller's mistake, already worded for them.
+    if (error instanceof ApiError && error.status === 400) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
     const isGraphServerError = errorMessage.includes('Graph server') || errorMessage.includes('External API');

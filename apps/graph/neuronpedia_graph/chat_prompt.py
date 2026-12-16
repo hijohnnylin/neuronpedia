@@ -24,6 +24,23 @@ SENTINEL = "\u0000NPPARSE\u0000"
 PROBE_ROLES = ("system", "user", "assistant")
 
 
+class NoChatTemplateError(ValueError):
+    """Structured chat turns were sent for a model whose tokenizer has no chat template.
+
+    Base models have none, so there is no way to render turns for them. That is the
+    caller's mistake rather than a server fault, and they should send a plain prompt.
+    """
+
+
+def has_chat_template(tokenizer: Any) -> bool:
+    """Whether the tokenizer can render chat turns.
+
+    Only a tokenizer that has the attribute and leaves it unset counts as lacking one,
+    so a tokenizer-like object without the attribute is given the benefit of the doubt.
+    """
+    return not hasattr(tokenizer, "chat_template") or bool(tokenizer.chat_template)
+
+
 def render_prompt_from_messages(tokenizer: Any, messages: list[dict[str, str]]) -> str:
     """Render structured chat turns to a prompt string via the real chat template.
 
@@ -37,7 +54,13 @@ def render_prompt_from_messages(tokenizer: Any, messages: list[dict[str, str]]) 
     empty content matches at the very end of the string, so nothing is cut and
     the turn closes. A generation prompt says it in a way every template
     supports.
+
+    Raises :class:`NoChatTemplateError` when the tokenizer has no chat template.
     """
+    if not has_chat_template(tokenizer):
+        raise NoChatTemplateError(
+            "This model has no chat template, so `messages` cannot be used. Send the text as `prompt` instead."
+        )
     if len(messages) > 1 and messages[-1]["role"] == "assistant" and not messages[-1].get("content", "").strip():
         return tokenizer.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True)
     try:

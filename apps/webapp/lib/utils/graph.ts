@@ -166,6 +166,15 @@ const graphFetch = (modelId: string, sourceSetName: string, action: string, body
     body: JSON.stringify(body),
   });
 
+// The graph server words its 400s for the caller: as `error` from its own checks, or as `detail`
+// from a FastAPI HTTPException (e.g. chat `messages` sent for a model with no chat template).
+const graphCallerError = (status: number, json: { error?: unknown; detail?: unknown }) => {
+  if (status !== 400) return null;
+  if (typeof json.error === 'string') return badRequest(json.error);
+  if (typeof json.detail === 'string') return badRequest(json.detail);
+  return null;
+};
+
 // `/forward-pass` on the graph server. The name is the webapp's, kept because every caller and
 // route uses it; the shape is the generated one.
 export type GraphTokenizeResponse = ForwardPassResponse;
@@ -201,6 +210,10 @@ export const getGraphTokenize = async (
     throw new Error(
       `Graph server returned non-JSON response (HTTP ${response.status}${responseText ? `: ${responseText.slice(0, 200)}` : ''})`,
     );
+  }
+  const callerError = graphCallerError(response.status, json);
+  if (callerError) {
+    throw callerError;
   }
   if (json.error) {
     throw new Error(json.error);
@@ -318,6 +331,10 @@ export const generateGraphAndUploadToS3 = async (
   const response = await graphFetch(modelId, sourceSetName, action, body);
 
   const json = await response.json();
+  const callerError = graphCallerError(response.status, json);
+  if (callerError) {
+    throw callerError;
+  }
   if (json.error) {
     throw new Error(json.error);
   }

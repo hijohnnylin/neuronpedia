@@ -16,6 +16,7 @@ from __future__ import annotations
 import pytest
 
 from neuronpedia_graph.chat_prompt import (
+    NoChatTemplateError,
     bos_token_positions,
     learn_turn_delimiters,
     parse_chat_prompt,
@@ -150,6 +151,7 @@ class NoTemplateTokenizer:
     """A base model: no chat template at all."""
 
     bos_token = "<bos>"
+    chat_template = None
 
     def apply_chat_template(self, *args, **kwargs):
         raise ValueError("Cannot use chat template: no template is set")
@@ -306,6 +308,11 @@ def test_model_without_a_chat_template_yields_no_delimiters():
     tokenizer = NoTemplateTokenizer()
     assert learn_turn_delimiters(tokenizer) == {}
     assert parse_chat_prompt("anything", {}) is None
+
+
+def test_rendering_messages_for_a_model_without_a_chat_template_is_a_caller_error():
+    with pytest.raises(NoChatTemplateError):
+        render_prompt_from_messages(NoTemplateTokenizer(), [{"role": "user", "content": "hi"}])
 
 
 def test_leading_bos_is_stripped_once_and_only_when_present():

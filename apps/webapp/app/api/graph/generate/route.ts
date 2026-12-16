@@ -1,5 +1,6 @@
 import { CLTGraph } from '@/app/[modelId]/graph/graph-types';
 import { ATTRIBUTION_GRAPH_SCHEMA, makeGraphPublicAccessGraphUrl, NP_GRAPH_BUCKET } from '@/app/[modelId]/graph/utils';
+import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
 import { getModelById } from '@/lib/db/model';
 import {
@@ -398,6 +399,10 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
         { error: 'Validation error', details: error.message, path: error.path },
         { status: 400 },
       );
+    }
+    // A request the graph server rejected as the caller's mistake, already worded for them.
+    if (error instanceof ApiError && error.status === 400) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof Error && error.message.indexOf('503') > -1) {
       return NextResponse.json(
