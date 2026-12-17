@@ -651,7 +651,9 @@ async def start(activations_dir: str):
 
                 # read activations jsonl file line by line
                 activations: List[Activation] = []
-                read_activation_texts: List[str] = []
+                # (feature index, text): the features of a file share one prompt set, so
+                # deduping by text alone drops one feature's examples because another used them
+                read_activation_texts: set[tuple[str, str]] = set()
                 for line in f:
                     activation_json = json.loads(line)
                     activation = Activation.from_dict(activation_json)
@@ -677,10 +679,10 @@ async def start(activations_dir: str):
                         # print(f"Skipping activation {activation.index} because it's not in FAILED_FEATURE_INDEXES_QUEUED {FAILED_FEATURE_INDEXES_QUEUED}")
                         continue
                     # turn activation into a string and check if it's duplicate
-                    activation_text = "".join(activation.tokens)
+                    activation_text = (activation.index, "".join(activation.tokens))
                     if activation_text in read_activation_texts:
                         continue
-                    read_activation_texts.append(activation_text)
+                    read_activation_texts.add(activation_text)
                     activations.append(activation)
                 activations_by_index: Dict[str, List[Activation]] = {}
                 for activation in activations:
@@ -719,9 +721,13 @@ async def start(activations_dir: str):
                     if index not in features_by_index:
                         # print(f"Skipping activation {index} because it's not in features_by_index {features_by_index}")
                         continue
-                    # skip features with frac_nonzero below threshold
+                    # skip dead features: none of their examples activate
+                    if all(a.maxValue <= 0 for a in activations_by_index[index]):
+                        continue
+                    # skip features with frac_nonzero below threshold. Exports round frac_nonzero,
+                    # so a rare live feature can read 0: that case is left to the check above.
                     feature = features_by_index[index]
-                    if feature.frac_nonzero < FRAC_NONZERO_THRESHOLD:
+                    if 0 < feature.frac_nonzero < FRAC_NONZERO_THRESHOLD:
                         # print(
                         #     f"Skipping feature {index} due to low frac_nonzero: {feature.frac_nonzero} < {FRAC_NONZERO_THRESHOLD}"
                         # )
