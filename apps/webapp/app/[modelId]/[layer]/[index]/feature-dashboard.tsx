@@ -83,10 +83,9 @@ export default function FeatureDashboard({
   const canSteer =
     !isNeuronLayer ||
     isSteerableNeuronLayer(crumbSourceSet, getSource(currentNeuron?.modelId || '', currentNeuron?.layer || ''));
-  const externalDashboardsUrl = getSourceSet(
-    currentNeuron?.modelId || '',
-    currentNeuron?.sourceSetName || '',
-  )?.externalDashboardsUrl;
+  // From the neuron's own source set where the page loaded it: the global catalog leaves out private
+  // models the viewer can still open (an admin who is not the creator), which would hide the dashboard.
+  const externalDashboardsUrl = crumbSourceSet?.externalDashboardsUrl;
   const externalDashboard = useNeuronDashboard(
     externalDashboardsUrl,
     currentNeuron?.modelId,
