@@ -10,12 +10,14 @@ import {
 } from '@/lib/utils/activations';
 import { cn } from '@/lib/utils/ui';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Play } from 'lucide-react';
+import { ChevronsUpDown, Play } from 'lucide-react';
 import { ActivationPartialWithRelations } from 'prisma/generated/zod';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ActivationItemTokenTooltip from './activation-item-token-tooltip';
 
 const ACTIVATION_MAX_COPY_TOKENS = 512;
+// In a compare column, a collapsed row shows at most this many lines of text, scrolled to the peak token.
+const COMPARE_CLAMP_LINES = 4;
 const DFA_TARGET_TOKEN_CLASSNAME = 'border-2 border-orange-400';
 const DFA_SOURCE_TOKEN_CLASSNAME = 'border-2 border-emerald-400';
 const REGULAR_TOKEN_CLASSNAME = 'border-2 border-transparent hover:bg-slate-200';
@@ -47,6 +49,25 @@ function PlainTokens({
         );
       })}
     </>
+  );
+}
+
+// The peak token as a chip. A token that is only whitespace (after line breaks become ↵) is kept as a blank
+// pill of the same height, the same way the activation text keeps whitespace tokens with non-breaking spaces.
+function TokenChip({ token, className }: { token: string | undefined; className?: string }) {
+  const text = replaceHtmlAnomalies(token ?? '');
+  const isBlank = text.trim() === '';
+  return (
+    <span
+      className={cn(
+        'inline-block whitespace-pre rounded bg-slate-100 px-1.5 font-mono font-bold',
+        isBlank && 'min-w-[1.25rem]',
+        className,
+      )}
+      title={isBlank ? 'whitespace token' : undefined}
+    >
+      {isBlank ? text.replace(/\s/g, '\u00A0') || '\u00A0' : text}
+    </span>
   );
 }
 
@@ -101,6 +122,7 @@ export default function ActivationItem({
   const [isCopying, setIsCopying] = useState(false);
   const [isFullContextOpen, setIsFullContextOpen] = useState(false);
   const fullContextRef = useRef<HTMLDivElement>(null);
+  const clampRef = useRef<HTMLDivElement>(null);
 
   const maxActivationTokenIndex = activation.maxValueTokenIndex || 0;
   const maxActivationValue = activation.maxValue || 0;
@@ -265,6 +287,64 @@ export default function ActivationItem({
     window.scrollTo(0, 0);
   }
 
+  // Compare columns (inside .force-mobile): clamp a collapsed row to COMPARE_CLAMP_LINES lines of text and
+  // scroll that window so the peak token stays in it. Clicking the row (expanding) or Expand shows the rest.
+  useLayoutEffect(() => {
+    const el = clampRef.current;
+    if (!el) {
+      return undefined;
+    }
+    const apply = () => {
+      el.style.maxHeight = '';
+      el.style.overflow = '';
+      el.scrollTop = 0;
+      if (isExpanded || fullContext || !el.closest('.force-mobile')) {
+        return;
+      }
+      const spans = Array.from(el.querySelectorAll<HTMLElement>('[data-token-index]'));
+      const tops = Array.from(new Set(spans.map((t) => t.offsetTop))).sort((a, b) => a - b);
+      if (tops.length <= COMPARE_CLAMP_LINES) {
+        return;
+      }
+      const anchor = el.querySelector<HTMLElement>(`[data-token-index="${anchorTokenIndex}"]`);
+      const anchorLine = anchor ? Math.max(0, tops.indexOf(anchor.offsetTop)) : 0;
+      // the peak token goes on the second line of the window when there is text before it
+      const first = Math.max(0, Math.min(anchorLine - 1, tops.length - COMPARE_CLAMP_LINES));
+      const last = first + COMPARE_CLAMP_LINES;
+      const height = (last < tops.length ? tops[last] : el.scrollHeight) - tops[first];
+      el.style.maxHeight = `${height}px`;
+      el.style.overflow = 'hidden';
+      el.scrollTop = tops[first] - tops[0];
+    };
+    apply();
+    const observer = new ResizeObserver(() => apply());
+    if (el.parentElement) {
+      observer.observe(el.parentElement);
+    }
+    return () => observer.disconnect();
+  }, [isExpanded, fullContext, anchorTokenIndex, currentRange, showLineBreaks, activation.id]);
+
+  const valueText = isBottomActivation
+    ? activation.minValue?.toFixed(Math.abs(activation.minValue).toFixed(2) === '0.00' ? 3 : 2)
+    : maxActivationValue?.toFixed(maxActivationValue.toFixed(2) === '0.00' ? 3 : 2);
+
+  const expandButton = (
+    <button
+      type="button"
+      className="flex flex-row items-center gap-x-0.5 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-sky-100 hover:text-sky-700"
+      onClick={(e) => {
+        e.stopPropagation();
+        openFullContext();
+      }}
+    >
+      Expand <ChevronsUpDown className="h-3 w-3" />
+    </button>
+  );
+
+  // Narrow layouts (a phone, a compare column) hide the token column on the left, so the peak token and
+  // Expand go on one line above the text instead.
+  const showNarrowHeader = (showTopActivationToken && activation.tokens) || showFullContextButton;
+
   return (
     <div
       className={cn(
@@ -276,9 +356,7 @@ export default function ActivationItem({
         <div className="flex flex-row items-center gap-x-1.5">
           {effectiveDfa && (
             <div className="hidden items-center justify-start gap-y-0.5 whitespace-nowrap pr-1 text-center font-mono text-[10px] leading-normal text-slate-600 sm:flex sm:w-16 sm:flex-col">
-              <div className="rounded bg-slate-100 px-1.5 font-bold">
-                {activation.tokens && replaceHtmlAnomalies(activation.tokens[maxDfaTokenIndex])}
-              </div>
+              {activation.tokens && <TokenChip token={activation.tokens[maxDfaTokenIndex]} />}
               {activation.dfaValues && (
                 <div className="font-sans font-semibold text-orange-500">
                   {maxDfaValue?.toFixed(maxDfaValue.toFixed(2) === '0.00' ? 3 : 2)}
@@ -287,13 +365,9 @@ export default function ActivationItem({
             </div>
           )}
           <div className="hidden items-center justify-start gap-y-0.5 whitespace-nowrap py-1 pr-1 text-center font-mono text-[10px] leading-normal text-slate-600 sm:flex sm:w-16 sm:flex-col">
-            <div className="rounded bg-slate-100 px-1.5 font-bold">
-              {activation.tokens && replaceHtmlAnomalies(activation.tokens[anchorTokenIndex])}
-            </div>
+            {activation.tokens && <TokenChip token={activation.tokens[anchorTokenIndex]} />}
             <div className={`font-sans font-semibold ${isBottomActivation ? 'text-rose-600' : 'text-emerald-600'}`}>
-              {isBottomActivation
-                ? activation.minValue?.toFixed(Math.abs(activation.minValue).toFixed(2) === '0.00' ? 3 : 2)
-                : maxActivationValue?.toFixed(maxActivationValue.toFixed(2) === '0.00' ? 3 : 2)}
+              {valueText}
             </div>
           </div>
         </div>
@@ -305,13 +379,28 @@ export default function ActivationItem({
           dfaSplit === true &&
           currentRange === ACTIVATION_DISPLAY_DEFAULT_CONTEXT_TOKENS[0].size &&
           'flex w-full flex-row items-center overflow-hidden'
-        } ${overrideLeading}`}
+        } ${overrideLeading} max-sm:pl-4`}
         onClick={() => {
           if (enableExpanding) {
             setIsExpanded(!isExpanded);
           }
         }}
       >
+        {showNarrowHeader && (
+          <div className="-ml-4 mb-1.5 flex w-full flex-row items-center justify-between gap-x-2 font-sans sm:hidden">
+            {showTopActivationToken && activation.tokens ? (
+              <div className="flex min-w-0 flex-row items-center gap-x-1 whitespace-nowrap text-[10px] leading-normal text-slate-600">
+                <TokenChip token={activation.tokens[anchorTokenIndex]} className="max-w-[10rem] truncate" />
+                <span className={`font-semibold ${isBottomActivation ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  {valueText}
+                </span>
+              </div>
+            ) : (
+              <div />
+            )}
+            {showFullContextButton && expandButton}
+          </div>
+        )}
         {/* if we have DFA and we're split and it isn't expanded, these are the tokens on the left side (max DFA values (orange background), the DFA source) */}
         {effectiveDfa && dfaSplit && !isExpanded && activation.tokens && (
           <>
@@ -386,146 +475,139 @@ export default function ActivationItem({
           </>
         )}
 
-        {fullContext && (
-          <PlainTokens tokens={fullContext.before} showLineBreaks={showLineBreaks} className={overrideTextSize} />
-        )}
-        {/* in all cases, we should display the activations / max activation (green background) */}
-        {activation.tokens &&
-          activation.tokens.map((token, tokenIndex) => {
-            const tokenWithReplacedAnomalies = replaceHtmlAnomalies(token);
-            const tokenEndsWithSpace = tokenWithReplacedAnomalies.endsWith(' ');
-            const tokenStartsWithSpace = tokenWithReplacedAnomalies.startsWith(' ');
-            // When the token is purely whitespace, swap each whitespace char with a
-            // non-breaking space so the span keeps a normal character line-height
-            // (otherwise the background gradient ends up shorter than neighboring tokens).
-            const displayContent =
-              tokenWithReplacedAnomalies.length > 0 && tokenWithReplacedAnomalies.trim() === ''
-                ? tokenWithReplacedAnomalies.replace(/\s/g, '\u00A0')
-                : tokenWithReplacedAnomalies;
-            if (
-              effectiveDfa && dfaSplit
-                ? tokenIsInRangeOfAnchorToken(tokenIndex, anchorTokenIndex)
-                : shouldShowToken(tokenIndex)
-            ) {
-              return (
-                <span key={tokenIndex}>
-                  {effectiveDfa &&
-                    !dfaSplit &&
-                    tokenIndex > 0 &&
-                    shouldShowToken(tokenIndex - 1) === false &&
-                    firstTokenShown !== tokenIndex && (
-                      <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
-                        <Tooltip.Root disableHoverableContent>
-                          <Tooltip.Trigger asChild>
-                            <span className="inline-block cursor-pointer rounded-full border-2 border-x-[4px] border-white bg-slate-100 bg-origin-border px-[4px] py-0 text-[11px] font-medium text-slate-500 hover:bg-sky-200 hover:text-sky-700">
-                              ⋯
-                            </span>
-                          </Tooltip.Trigger>
-                          <Tooltip.Portal>
-                            <Tooltip.Content
-                              className="z-50 flex w-full flex-col items-center gap-y-1.5 rounded border bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-slate-700 shadow"
-                              sideOffset={6}
-                            >
-                              View Full Context
-                            </Tooltip.Content>
-                          </Tooltip.Portal>
-                        </Tooltip.Root>
-                      </Tooltip.Provider>
-                    )}
-                  <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
-                    <Tooltip.Root disableHoverableContent>
-                      <Tooltip.Trigger asChild>
-                        <span
-                          data-token-index={tokenIndex}
-                          className={`${centerAndBorderOnTokenIndex === tokenIndex ? CENTER_ME_CLASSNAME : ''} inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
-                            hasZPattern && zHoveredTargetIndex === tokenIndex
-                              ? DFA_TARGET_TOKEN_CLASSNAME
-                              : effectiveDfa && tokenIndex === activation.dfaTargetIndex
+        <div ref={clampRef} className="relative">
+          {fullContext && (
+            <PlainTokens tokens={fullContext.before} showLineBreaks={showLineBreaks} className={overrideTextSize} />
+          )}
+          {/* in all cases, we should display the activations / max activation (green background) */}
+          {activation.tokens &&
+            activation.tokens.map((token, tokenIndex) => {
+              const tokenWithReplacedAnomalies = replaceHtmlAnomalies(token);
+              const tokenEndsWithSpace = tokenWithReplacedAnomalies.endsWith(' ');
+              const tokenStartsWithSpace = tokenWithReplacedAnomalies.startsWith(' ');
+              // When the token is purely whitespace, swap each whitespace char with a
+              // non-breaking space so the span keeps a normal character line-height
+              // (otherwise the background gradient ends up shorter than neighboring tokens).
+              const displayContent =
+                tokenWithReplacedAnomalies.length > 0 && tokenWithReplacedAnomalies.trim() === ''
+                  ? tokenWithReplacedAnomalies.replace(/\s/g, '\u00A0')
+                  : tokenWithReplacedAnomalies;
+              if (
+                effectiveDfa && dfaSplit
+                  ? tokenIsInRangeOfAnchorToken(tokenIndex, anchorTokenIndex)
+                  : shouldShowToken(tokenIndex)
+              ) {
+                return (
+                  <span key={tokenIndex}>
+                    {effectiveDfa &&
+                      !dfaSplit &&
+                      tokenIndex > 0 &&
+                      shouldShowToken(tokenIndex - 1) === false &&
+                      firstTokenShown !== tokenIndex && (
+                        <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
+                          <Tooltip.Root disableHoverableContent>
+                            <Tooltip.Trigger asChild>
+                              <span className="inline-block cursor-pointer rounded-full border-2 border-x-[4px] border-white bg-slate-100 bg-origin-border px-[4px] py-0 text-[11px] font-medium text-slate-500 hover:bg-sky-200 hover:text-sky-700">
+                                ⋯
+                              </span>
+                            </Tooltip.Trigger>
+                            <Tooltip.Portal>
+                              <Tooltip.Content
+                                className="z-50 flex w-full flex-col items-center gap-y-1.5 rounded border bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-slate-700 shadow"
+                                sideOffset={6}
+                              >
+                                View Full Context
+                              </Tooltip.Content>
+                            </Tooltip.Portal>
+                          </Tooltip.Root>
+                        </Tooltip.Provider>
+                      )}
+                    <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
+                      <Tooltip.Root disableHoverableContent>
+                        <Tooltip.Trigger asChild>
+                          <span
+                            data-token-index={tokenIndex}
+                            className={`${centerAndBorderOnTokenIndex === tokenIndex ? CENTER_ME_CLASSNAME : ''} inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
+                              hasZPattern && zHoveredTargetIndex === tokenIndex
                                 ? DFA_TARGET_TOKEN_CLASSNAME
-                                : effectiveDfa && (!dfaSplit || isExpanded) && tokenIndex === dfaMaxIndex
-                                  ? DFA_SOURCE_TOKEN_CLASSNAME
-                                  : centerAndBorderOnTokenIndex === tokenIndex
-                                    ? 'border border-slate-600'
-                                    : REGULAR_TOKEN_CLASSNAME
-                          } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
-                            activation.lossValues &&
-                            (activation.lossValues[tokenIndex] > 0
-                              ? 'border-b-red-400'
-                              : activation.lossValues[tokenIndex] < 0
-                                ? 'border-b-blue-400'
-                                : '')
-                          } ${overrideTextColor} ${overrideTextSize} `}
-                          style={{
-                            backgroundImage: (() => {
-                              const tokenValue = activation.values ? activation.values[tokenIndex] : 0;
-                              const isNegativeToken = tokenValue < 0;
-                              // Negative values (MLP neurons, vector projections) are red; positive values are green
-                              const useRed = isNegativeToken && negativeScale > 0;
-                              const zHoverContribution =
-                                hasZPattern && zHoveredTargetIndex !== null
-                                  ? Math.max(0, zContributionsBySource.get(tokenIndex) || 0)
-                                  : 0;
-                              return makeActivationBackgroundColorWithDFA(
-                                useRed ? negativeScale : overallMaxActivationValueInList,
-                                useRed ? Math.abs(tokenValue) : tokenValue,
-                                useRed ? '253, 164, 175' : '52, 211, 153',
-                                hasZPattern
-                                  ? zHoverContribution
-                                  : (!dfaSplit || isExpanded) && activation.dfaValues
-                                    ? activation.dfaValues[tokenIndex]
-                                    : 0,
-                                hasZPattern
-                                  ? zHoveredMaxContribution
-                                  : (!dfaSplit || isExpanded) && activation.dfaMaxValue
-                                    ? activation.dfaMaxValue
-                                    : 0,
-                              );
-                            })(),
-                          }}
-                          onMouseEnter={() => {
-                            if (hasZPattern) {
-                              setZHoveredTargetIndex(tokenIndex);
-                            }
-                          }}
-                          onMouseLeave={() => {
-                            if (hasZPattern) {
-                              setZHoveredTargetIndex(null);
-                            }
-                          }}
-                        >
-                          {displayContent}
-                        </span>
-                      </Tooltip.Trigger>
-                      <ActivationItemTokenTooltip
-                        activation={activation}
-                        token={token}
-                        tokenIndex={tokenIndex}
-                        dfaMaxIndex={dfaMaxIndex}
-                      />
-                    </Tooltip.Root>
-                    {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
-                      showLineBreaks && <br />}
-                  </Tooltip.Provider>
-                </span>
-              );
-            }
-            return '';
-          })}
-        {fullContext && (
-          <PlainTokens tokens={fullContext.after} showLineBreaks={showLineBreaks} className={overrideTextSize} />
-        )}
+                                : effectiveDfa && tokenIndex === activation.dfaTargetIndex
+                                  ? DFA_TARGET_TOKEN_CLASSNAME
+                                  : effectiveDfa && (!dfaSplit || isExpanded) && tokenIndex === dfaMaxIndex
+                                    ? DFA_SOURCE_TOKEN_CLASSNAME
+                                    : centerAndBorderOnTokenIndex === tokenIndex
+                                      ? 'border border-slate-600'
+                                      : REGULAR_TOKEN_CLASSNAME
+                            } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
+                              activation.lossValues &&
+                              (activation.lossValues[tokenIndex] > 0
+                                ? 'border-b-red-400'
+                                : activation.lossValues[tokenIndex] < 0
+                                  ? 'border-b-blue-400'
+                                  : '')
+                            } ${overrideTextColor} ${overrideTextSize} `}
+                            style={{
+                              backgroundImage: (() => {
+                                const tokenValue = activation.values ? activation.values[tokenIndex] : 0;
+                                const isNegativeToken = tokenValue < 0;
+                                // Negative values (MLP neurons, vector projections) are red; positive values are green
+                                const useRed = isNegativeToken && negativeScale > 0;
+                                const zHoverContribution =
+                                  hasZPattern && zHoveredTargetIndex !== null
+                                    ? Math.max(0, zContributionsBySource.get(tokenIndex) || 0)
+                                    : 0;
+                                return makeActivationBackgroundColorWithDFA(
+                                  useRed ? negativeScale : overallMaxActivationValueInList,
+                                  useRed ? Math.abs(tokenValue) : tokenValue,
+                                  useRed ? '253, 164, 175' : '52, 211, 153',
+                                  hasZPattern
+                                    ? zHoverContribution
+                                    : (!dfaSplit || isExpanded) && activation.dfaValues
+                                      ? activation.dfaValues[tokenIndex]
+                                      : 0,
+                                  hasZPattern
+                                    ? zHoveredMaxContribution
+                                    : (!dfaSplit || isExpanded) && activation.dfaMaxValue
+                                      ? activation.dfaMaxValue
+                                      : 0,
+                                );
+                              })(),
+                            }}
+                            onMouseEnter={() => {
+                              if (hasZPattern) {
+                                setZHoveredTargetIndex(tokenIndex);
+                              }
+                            }}
+                            onMouseLeave={() => {
+                              if (hasZPattern) {
+                                setZHoveredTargetIndex(null);
+                              }
+                            }}
+                          >
+                            {displayContent}
+                          </span>
+                        </Tooltip.Trigger>
+                        <ActivationItemTokenTooltip
+                          activation={activation}
+                          token={token}
+                          tokenIndex={tokenIndex}
+                          dfaMaxIndex={dfaMaxIndex}
+                        />
+                      </Tooltip.Root>
+                      {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
+                        showLineBreaks && <br />}
+                    </Tooltip.Provider>
+                  </span>
+                );
+              }
+              return '';
+            })}
+          {fullContext && (
+            <PlainTokens tokens={fullContext.after} showLineBreaks={showLineBreaks} className={overrideTextSize} />
+          )}
+        </div>
         {showFullContextButton && (
-          <div className="flex w-full justify-center pt-1.5">
-            <button
-              type="button"
-              className="rounded bg-slate-100 px-2.5 py-1 font-sans text-[10px] font-medium text-slate-500 hover:bg-sky-100 hover:text-sky-700"
-              onClick={(e) => {
-                e.stopPropagation();
-                openFullContext();
-              }}
-            >
-              Show Full Context
-            </button>
+          <div className="hidden w-full flex-row items-center justify-start pt-1.5 font-sans sm:flex">
+            {expandButton}
           </div>
         )}
       </div>
@@ -549,7 +631,8 @@ export default function ActivationItem({
               <DialogTitle className="text-left font-mono text-xs font-semibold uppercase text-slate-500">
                 {activation.modelId} · Layer {activation.layer} · Neuron {activation.index}
               </DialogTitle>
-              {setActivationTestText && (
+              {/* Same gate as the row's Test Prompt button: showCopy is off where the model or source cannot run inference. */}
+              {showCopy && setActivationTestText && (
                 <button
                   type="button"
                   className="flex shrink-0 flex-row items-center gap-x-1 rounded bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-700 disabled:opacity-50"

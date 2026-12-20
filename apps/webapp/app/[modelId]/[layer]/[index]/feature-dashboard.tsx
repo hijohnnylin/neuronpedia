@@ -474,12 +474,14 @@ export default function FeatureDashboard({
                 <NeuronDashboardDocsContext.Provider value={dashboardDocs}>
                   <ActivationsList
                     feature={shownNeuron}
-                    defaultRange={forceMiniStats ? 1 : crumbSourceSet?.defaultRange}
-                    defaultShowLineBreaks={forceMiniStats ? false : crumbSourceSet?.defaultShowBreaks}
+                    // A compare column has no range or line-break controls: it shows the full window with
+                    // breaks hidden, which packs the most context into each row's 4-line clamp.
+                    defaultRange={forceMiniStats ? 1 : compare ? 2 : crumbSourceSet?.defaultRange}
+                    defaultShowLineBreaks={forceMiniStats || compare ? false : crumbSourceSet?.defaultShowBreaks}
                     showCopy={allowTest()}
                     showTest={allowTest()}
                     defaultActivationTestText={defaultTestText}
-                    showControls={!embed}
+                    showControls={!embed && !compare}
                     overrideLeading={forceMiniStats ? 'leading-none sm:leading-none' : 'leading-tight sm:leading-tight'}
                     overrideTextSize={
                       embed ? (forceMiniStats ? 'text-[10px]' : 'text-[10px] sm:text-[12px]') : undefined

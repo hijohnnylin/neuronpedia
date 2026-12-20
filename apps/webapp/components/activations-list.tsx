@@ -95,7 +95,7 @@ export default function ActivationsList({
       return null;
     }
     return (
-      <div className="-mx-3 -mt-1 mb-1 bg-slate-50 px-3 py-1 font-mono text-[8px] font-bold uppercase text-slate-500">
+      <div className="-mx-2 -mt-2 mb-2 bg-slate-50 px-3 py-1 font-mono text-[8px] font-bold uppercase text-slate-500">
         {act.binContains === null || act.binContains === undefined
           ? `${column === 'top' ? 'Top' : 'Bottom'} Activations`
           : `Interval ${act.binMin?.toFixed(3)} to ${act.binMax.toFixed(3)} (Contains ${(act.binContains * 100).toFixed(3)}%)`}
@@ -280,7 +280,9 @@ export default function ActivationsList({
   }, [defaultActivationTestText]);
 
   return (
-    <>
+    // A container, so the positive and negative columns split by the list's own width: a compare column
+    // gets the mobile layout elsewhere (force-mobile) but still has room for both.
+    <div className="@container">
       {feature && showTest && (
         <div className="bg-white pt-1 sm:pt-0">
           <ActivationSingleForm
@@ -300,7 +302,7 @@ export default function ActivationsList({
       {feature && feature.activations && feature?.activations.length > 0 && showActivations && (
         <div
           className={`${
-            showControls ? (isTwoColumnLayout ? 'hidden sm:flex' : 'flex') : 'hidden'
+            showControls ? (isTwoColumnLayout ? 'hidden @[480px]:flex' : 'flex') : 'hidden'
           } flex-row gap-x-2 overflow-hidden border-b bg-white px-2 pb-1 sm:px-3 sm:pb-2`}
         >
           <ToggleGroup.Root
@@ -396,9 +398,9 @@ export default function ActivationsList({
           </div>
         ) : isTwoColumnLayout ? (
           // Two-column layout: negative and positive activations
-          <div className="flex flex-col gap-x-0 sm:flex-row">
-            {/* Mobile: one column at a time, picked with tabs */}
-            <div className="border-b bg-white px-2 py-1.5 sm:hidden">
+          <div className="flex flex-col gap-x-0 @[480px]:flex-row">
+            {/* Narrow (a phone, or a compare column too narrow for two): one column at a time, picked with tabs */}
+            <div className="border-b bg-white px-2 py-1.5 @[480px]:hidden">
               <div className="flex flex-row overflow-hidden rounded-md border border-sky-600">
                 {(['bottom', 'top'] as const).map((column) => (
                   <button
@@ -418,8 +420,8 @@ export default function ActivationsList({
               </div>
             </div>
             {/* Right column: Bottom activations (lowest to highest). min-w-0 keeps both columns the same width. */}
-            <div className={`min-w-0 flex-1 ${activeMobileColumn === 'bottom' ? '' : 'hidden sm:block'}`}>
-              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 sm:flex">
+            <div className={`min-w-0 flex-1 ${activeMobileColumn === 'bottom' ? '' : 'hidden @[480px]:block'}`}>
+              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 @[480px]:flex">
                 <div className="rounded-sm bg-rose-400 px-1 py-[1px]">Negative</div> Activations
               </div>
               {bottomItems.length === 0 ? (
@@ -430,9 +432,7 @@ export default function ActivationsList({
                 bottomItems.map((activation, activationIndex) => (
                   <div
                     key={`bottom-activation-${activation.id}`}
-                    className={`relative border-slate-100 px-3 py-1 [&:not(:last-child)]:border-b ${
-                      selectedRange > 0 && 'sm:py-2'
-                    }`}
+                    className="relative border-slate-100 px-2 py-2 [&:not(:last-child)]:border-b"
                   >
                     {columnIntervalHeader(bottomItems, activationIndex, 'bottom')}
                     <div className="flex w-full flex-row items-center justify-center">
@@ -454,7 +454,7 @@ export default function ActivationsList({
                             overallMaxActivationValueInList={overallMaxValue}
                             overallMinActivationValueInList={overallMinValue}
                             overrideLeading={overrideLeading}
-                            overrideTextSize={overrideTextSize || 'text-[9.5px] sm:text-xs'}
+                            overrideTextSize={overrideTextSize || 'text-[10px] sm:text-xs'}
                             className={activationItemClassName}
                           />
                         )}
@@ -466,9 +466,9 @@ export default function ActivationsList({
             </div>
             {/* Left column: Top activations (highest to lowest) */}
             <div
-              className={`min-w-0 flex-1 border-r border-slate-200 ${activeMobileColumn === 'top' ? '' : 'hidden sm:block'}`}
+              className={`min-w-0 flex-1 border-r border-slate-200 ${activeMobileColumn === 'top' ? '' : 'hidden @[480px]:block'}`}
             >
-              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 sm:flex">
+              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 @[480px]:flex">
                 <div className="rounded-sm bg-emerald-400 px-1 py-[1px]">Positive</div> Activations
               </div>
               {topItems.length === 0 ? (
@@ -477,9 +477,7 @@ export default function ActivationsList({
                 topItems.map((activation, activationIndex) => (
                   <div
                     key={`top-activation-${activation.id}`}
-                    className={`relative border-slate-100 px-3 py-1 [&:not(:last-child)]:border-b ${
-                      selectedRange > 0 && 'sm:py-2'
-                    }`}
+                    className="relative border-slate-100 px-2 py-2 [&:not(:last-child)]:border-b"
                   >
                     {columnIntervalHeader(topItems, activationIndex, 'top')}
                     <div className="flex w-full flex-row items-center justify-center">
@@ -500,7 +498,7 @@ export default function ActivationsList({
                             overallMaxActivationValueInList={overallMaxValue}
                             overallMinActivationValueInList={overallMinValue}
                             overrideLeading={overrideLeading}
-                            overrideTextSize={overrideTextSize || 'text-[9.5px] sm:text-xs'}
+                            overrideTextSize={overrideTextSize || 'text-[10px] sm:text-xs'}
                             className={activationItemClassName}
                           />
                         )}
@@ -641,6 +639,6 @@ export default function ActivationsList({
             )}
           </>
         ))}
-    </>
+    </div>
   );
 }
