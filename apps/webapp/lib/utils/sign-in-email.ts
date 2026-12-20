@@ -7,6 +7,7 @@ export const INBOX_EMAILS_PER_DAY = 10;
 export const SIGN_IN_ERROR_INBOX_LIMIT = 'EmailInboxLimit';
 export const SIGN_IN_ERROR_SITE_CAP = 'EmailSiteCap';
 export const SIGN_IN_ERROR_TURNSTILE = 'TurnstileFailed';
+export const SIGN_IN_ERROR_RATE_LIMITED = 'RateLimited';
 
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
 
@@ -63,6 +64,8 @@ export function signInErrorMessage(error: string | null | undefined): string {
       return 'Email sign-in is paused for now. Try again later, or use a different sign-in method.';
     case SIGN_IN_ERROR_TURNSTILE:
       return 'The security check failed. Try again.';
+    case SIGN_IN_ERROR_RATE_LIMITED:
+      return 'Too many sign-in attempts from this network. Wait a while and try again.';
     default:
       return 'We could not send the sign-in email. Try again.';
   }

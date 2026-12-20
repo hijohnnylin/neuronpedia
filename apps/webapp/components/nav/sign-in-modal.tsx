@@ -44,15 +44,20 @@ function SignInModal() {
     // TODO: use better dialog
     const email =
       suggestedEmail && window.confirm(`Did you mean "${suggestedEmail.full}"?`) ? suggestedEmail.full : emailValue;
-    const result = await signIn(
-      'email',
-      {
-        email,
-        name: generateFromEmail(email),
-        redirect: false,
-      },
-      turnstile.signInParams,
-    );
+    let result: Awaited<ReturnType<typeof signIn>> | undefined;
+    try {
+      result = await signIn(
+        'email',
+        {
+          email,
+          name: generateFromEmail(email),
+          redirect: false,
+        },
+        turnstile.signInParams,
+      );
+    } catch {
+      // signIn() throws on a network failure or an unexpected response; show the generic error below.
+    }
     resetTurnstile();
     if (!result || result.error || !result.url) {
       setEmailError(signInErrorMessage(result?.error));

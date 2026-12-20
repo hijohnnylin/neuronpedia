@@ -50,15 +50,20 @@ export default function BlogNewsletterSignup({ latestPost }: { latestPost?: Late
     ) {
       finalEmail = suggestedEmail.full;
     }
-    const result = await signIn(
-      'email',
-      {
-        email: finalEmail,
-        name: generateFromEmail(finalEmail),
-        redirect: false,
-      },
-      turnstile.signInParams,
-    );
+    let result: Awaited<ReturnType<typeof signIn>> | undefined;
+    try {
+      result = await signIn(
+        'email',
+        {
+          email: finalEmail,
+          name: generateFromEmail(finalEmail),
+          redirect: false,
+        },
+        turnstile.signInParams,
+      );
+    } catch {
+      // signIn() throws on a network failure or an unexpected response; show the generic error below.
+    }
     turnstile.reset();
     if (!result || result.error) {
       setError(signInErrorMessage(result?.error));

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { API_KEY_HEADER_NAME, CONTACT_EMAIL_ADDRESS, ENABLE_RATE_LIMITER, HIGHER_LIMIT_API_TOKENS } from './lib/env';
 import { isImpossibleFeaturePath } from './lib/utils/impossible-feature-path';
 import { getLegacyModelIdRedirect } from './lib/utils/legacy-model-id';
+import { authErrorUrl, SIGN_IN_ERROR_RATE_LIMITED } from './lib/utils/sign-in-email';
 
 const RATE_LIMIT_WINDOW = '60 m';
 const BULK_EXPORTS_URL = 'https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/';
@@ -206,6 +207,10 @@ export default async function middleware(request: NextRequest) {
         remainingRequests: remaining,
         error: `Rate limit exceeded for this endpoint. The limit for this endpoint (${foundEndpoint}) is ${foundEndpointLimit} requests per ${RATE_LIMIT_WINDOW}. For bulk data, download the public exports at ${BULK_EXPORTS_URL} instead of crawling. Contact ${CONTACT_EMAIL_ADDRESS} to increase your rate limit.`,
         bulkExportsUrl: BULK_EXPORTS_URL,
+        // next-auth's client signIn() reads `error` from `url` with `new URL()` and throws when it is missing.
+        ...(pathname.startsWith('/api/auth/signin')
+          ? { url: authErrorUrl(request.nextUrl.origin, SIGN_IN_ERROR_RATE_LIMITED) }
+          : {}),
       },
       {
         status: 429,
