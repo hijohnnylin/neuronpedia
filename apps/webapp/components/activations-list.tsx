@@ -50,13 +50,15 @@ export default function ActivationsList({
   showTestField?: boolean;
 }) {
   const { getSourceSet, user } = useGlobalContext();
+  // The feature's own source set where it was loaded with one: the global catalog leaves out private models
+  // the viewer can still open (an admin who is not the creator).
+  const featureSourceSet = feature?.sourceSet || getSourceSet(feature?.modelId || '', feature?.sourceSetName || '');
   // used for showing correct snippet
   const [selectedRange, setSelectedRange] = useState(defaultRange);
   const [showLineBreaks, setShowLineBreaks] = useState(defaultShowLineBreaks);
   // Positive and negative columns side by side: circuit-sparsity models, and dashboards read from files.
   const isTwoColumnLayout =
-    CIRCUIT_SPARSITY_MODELS.includes(feature?.modelId || '') ||
-    Boolean(getSourceSet(feature?.modelId || '', feature?.sourceSetName || '')?.externalDashboardsUrl);
+    CIRCUIT_SPARSITY_MODELS.includes(feature?.modelId || '') || Boolean(featureSourceSet?.externalDashboardsUrl);
   const [dfaSplit, setDfaSplit] = useState(true);
   // used to determine colors
   const [overallMaxValue, setOverallMaxValue] = useState<number>(-100);
@@ -135,7 +137,7 @@ export default function ActivationsList({
         return;
       }
 
-      if (getSourceSet(feature?.modelId || '', feature?.sourceSetName || '')?.showDfa) {
+      if (featureSourceSet?.showDfa) {
         // remove all where the dfaTargetIndex !== maxActIndex
         if (!showHidden && !skipFiltering) {
           sortedActs = activations.filter((act) => act.dfaTargetIndex === act.maxValueTokenIndex);

@@ -83,7 +83,9 @@ export default function ResultItem({
 }) {
   const { getSourceSet } = useGlobalContext();
   const sourceSetName = getSourceSetNameFromSource(result.layer);
-  const externalDashboardsUrl = getSourceSet(result.modelId, sourceSetName)?.externalDashboardsUrl;
+  // The result's own source set when the response has one (see activations-list.tsx).
+  const externalDashboardsUrl = (result.neuron?.sourceSet || getSourceSet(result.modelId, sourceSetName))
+    ?.externalDashboardsUrl;
   // Loads after the results show, and only while dashboards are shown.
   const externalDashboard = useNeuronDashboard(
     showDashboards ? externalDashboardsUrl : null,

@@ -66,7 +66,12 @@ export default function Browser({
   const [hasMore, setHasMore] = useState(true);
   const { currentFeature: currentNeuron, setCurrentFeature: setCurrentNeuron } = useFeatureContext();
   const [locked, setLocked] = useState(false);
-  const externalDashboardsUrl = getSourceSet(modelId, sourceSet)?.externalDashboardsUrl;
+  // The current neuron's own source set when it is the one shown (see activations-list.tsx).
+  const shownSourceSet =
+    currentNeuron?.modelId === modelId && currentNeuron?.sourceSetName === sourceSet
+      ? currentNeuron.sourceSet
+      : undefined;
+  const externalDashboardsUrl = (shownSourceSet || getSourceSet(modelId, sourceSet))?.externalDashboardsUrl;
   const [dashboards, setDashboards] = useState<Record<string, NeuronDashboard>>({});
   const withDashboard = (neuron: NeuronWithPartialRelations) => {
     const dashboard = dashboards[neuronKey(neuron)];
