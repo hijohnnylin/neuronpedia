@@ -123,3 +123,31 @@ export function hasMetadata(metadata: unknown): metadata is Record<string, unkno
   }
   return Object.values(metadata).some((v) => v !== null && v !== undefined && v !== '');
 }
+
+type PoleFields = {
+  pole?: ExplanationPole | null;
+  aspect?: ExplanationAspect | null;
+};
+
+/**
+ * The explanation that describes an activation of `value`: one written from activations (not
+ * steering) on the pole of its sign, where a negative pole is NEGATIVE and a positive one is
+ * POSITIVE or unset, the default. Then one that covers both signs, then any activation
+ * explanation, then the first. The list keeps its order (newest first) within each tier.
+ */
+export function explanationForActivation<T extends PoleFields>(
+  explanations: T[] | null | undefined,
+  value: number,
+): T | undefined {
+  if (!explanations || explanations.length === 0) {
+    return undefined;
+  }
+  const fromActivations = explanations.filter((e) => e.aspect !== 'STEERING');
+  const onPole = (e: T) => (value < 0 ? e.pole === 'NEGATIVE' : !e.pole || e.pole === 'POSITIVE');
+  return (
+    fromActivations.find(onPole) ??
+    fromActivations.find((e) => e.pole === 'BOTH') ??
+    fromActivations[0] ??
+    explanations[0]
+  );
+}

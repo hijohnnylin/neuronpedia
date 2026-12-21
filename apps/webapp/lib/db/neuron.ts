@@ -467,7 +467,8 @@ export const getNeuronsForTopkSearcherExplanationOnly = async (
           typeName: { not: EXPLANATIONTYPE_HUMAN },
         },
         orderBy: { createdAt: 'desc' },
-        take: 1,
+        // All of them, newest first: a unit can have one per pole, and the page shows the one
+        // whose pole matches the sign of the live activation (explanationForActivation).
       },
     },
   });

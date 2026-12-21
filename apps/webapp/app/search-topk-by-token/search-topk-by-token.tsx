@@ -7,6 +7,7 @@ import { useGlobalContext } from '@/components/provider/global-provider';
 import { LoadingSquare } from '@/components/svg/loading-square';
 import { DEFAULT_MODELID, DEFAULT_SOURCE, DEFAULT_SOURCESET, NEXT_PUBLIC_SEARCH_TOPK_MAX_CHAR_LENGTH } from '@/lib/env';
 import useWindowSize from '@/lib/hooks/use-window-size';
+import { explanationForActivation } from '@/lib/utils/explanation-source';
 import { SearchTopKResult } from '@/lib/utils/inference';
 import { INFERENCE_EXAMPLE_TEXTS } from '@/lib/utils/inference-example-texts';
 import { getFirstSourceSetForModel, getSourceSetNameFromSource, sourceSetIgnoresDensity } from '@/lib/utils/source';
@@ -603,10 +604,7 @@ export default function SearchTopkByToken({
                       >
                         <div className="flex flex-1 flex-col items-start justify-start py-1">
                           <div className="w-full text-left text-[13px] font-semibold transition-all group-hover:text-sky-700 sm:text-[13px]">
-                            {f.feature &&
-                              f.feature.explanations &&
-                              f.feature.explanations.length > 0 &&
-                              f.feature.explanations[0].description}
+                            {explanationForActivation(f.feature?.explanations, f.activation_value)?.description}
                           </div>
                           <span className="mb-0 rounded-md pt-1 text-left text-[10px] font-bold uppercase text-slate-400">
                             {f.feature.layer}:{f.feature.index}
@@ -639,10 +637,7 @@ export default function SearchTopkByToken({
                         >
                           <div className="flex flex-1 flex-col items-start justify-start py-1">
                             <div className="w-full text-left text-[13px] font-semibold transition-all group-hover:text-sky-700 sm:text-[13px]">
-                              {f.feature &&
-                                f.feature.explanations &&
-                                f.feature.explanations.length > 0 &&
-                                f.feature.explanations[0].description}
+                              {explanationForActivation(f.feature?.explanations, f.activationValue)?.description}
                             </div>
                             <span className="mb-0 rounded-md pt-1 text-left text-[10px] font-bold uppercase text-slate-400">
                               {f.feature?.layer}:{f.feature?.index}

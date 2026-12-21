@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  explanationForActivation,
   externalFirst,
   formatMetadataKey,
   getExplanationBadge,
@@ -105,5 +106,25 @@ describe('hasMetadata', () => {
 
   it('is true when one value is set', () => {
     expect(hasMetadata({ title: 'Wine Bottle' })).toBe(true);
+  });
+});
+
+describe('explanationForActivation', () => {
+  const positive = { id: 'pos', pole: null, aspect: 'ACTIVATION' as const };
+  const negative = { id: 'neg', pole: 'NEGATIVE' as const, aspect: 'ACTIVATION' as const };
+  const both = { id: 'both', pole: 'BOTH' as const, aspect: 'ACTIVATION' as const };
+  const steer = { id: 'steer', pole: 'NEGATIVE' as const, aspect: 'STEERING' as const };
+
+  it('picks the pole that matches the sign, whatever the order', () => {
+    expect(explanationForActivation([negative, positive], 2.5)?.id).toBe('pos');
+    expect(explanationForActivation([positive, negative], -1.2)?.id).toBe('neg');
+  });
+
+  it('falls back to both signs, then to any activation explanation, then to the first', () => {
+    expect(explanationForActivation([steer, both, positive], -1)?.id).toBe('both');
+    expect(explanationForActivation([steer, negative], 1)?.id).toBe('neg');
+    expect(explanationForActivation([steer], 1)?.id).toBe('steer');
+    expect(explanationForActivation([], 1)).toBeUndefined();
+    expect(explanationForActivation(undefined, 1)).toBeUndefined();
   });
 });

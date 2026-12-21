@@ -10,6 +10,7 @@ import { useGlobalContext } from '@/components/provider/global-provider';
 import { LoadingSquare } from '@/components/svg/loading-square';
 import { useIsMount } from '@/lib/hooks/use-is-mount';
 import useWindowSize from '@/lib/hooks/use-window-size';
+import { explanationForActivation } from '@/lib/utils/explanation-source';
 import { SearchTopKResult } from '@/lib/utils/inference';
 import { INFERENCE_EXAMPLE_TEXTS } from '@/lib/utils/inference-example-texts';
 import { getFirstSourceSetForModel, getSourceSetNameFromSource } from '@/lib/utils/source';
@@ -370,10 +371,7 @@ export default function SearchTopkByTokenSimple({
                           >
                             <div className="flex flex-1 flex-col py-2">
                               <div className="w-full cursor-default text-[13px] transition-all group-hover:text-gBlue sm:text-[15px]">
-                                {f.feature &&
-                                  f.feature.explanations &&
-                                  f.feature.explanations.length > 0 &&
-                                  f.feature.explanations[0].description}
+                                {explanationForActivation(f.feature?.explanations, f.activation_value)?.description}
                               </div>
                             </div>
                             <div className="ml-1 flex max-w-7 flex-col items-center justify-center gap-y-1 overflow-visible py-2">
@@ -401,10 +399,7 @@ export default function SearchTopkByTokenSimple({
                           >
                             <div className="flex flex-1 flex-col">
                               <div className="w-full cursor-default py-2 text-[13px] transition-all group-hover:text-gBlue sm:text-[15px]">
-                                {f.feature &&
-                                  f.feature.explanations &&
-                                  f.feature.explanations.length > 0 &&
-                                  f.feature.explanations[0].description}
+                                {explanationForActivation(f.feature?.explanations, f.activationValue)?.description}
                               </div>
                             </div>
                             <div className="ml-1 flex max-w-7 flex-col items-center justify-center gap-y-1 overflow-visible py-2">
