@@ -11,7 +11,9 @@ Sentry.init({
   dsn: process.env.SENTRY_DSN,
   // `!== undefined` treats an env var that is present but empty as configured, which starts the
   // SDK with no DSN instead of leaving it off.
-  enabled: !!process.env.SENTRY_DSN,
+  // Only production builds report. Dev servers here usually run against the production env file,
+  // DSN included, and would otherwise file their own console and hot-reload noise as prod issues.
+  enabled: !!process.env.SENTRY_DSN && process.env.NODE_ENV === 'production',
 
   tracesSampler,
 

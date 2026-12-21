@@ -20,7 +20,9 @@ export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
 // identifier, not a secret, so exposing it in the bundle is how it is meant to be shipped.
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  enabled: !!process.env.NEXT_PUBLIC_SENTRY_DSN,
+  // Only production builds report. Dev servers here usually run against the production env file,
+  // DSN included, and would otherwise file their own console and hot-reload noise as prod issues.
+  enabled: !!process.env.NEXT_PUBLIC_SENTRY_DSN && process.env.NODE_ENV === 'production',
 
   // Add optional integrations for additional features
   // integrations: [Sentry.replayIntegration()],
