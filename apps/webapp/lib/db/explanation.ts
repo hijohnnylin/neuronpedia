@@ -3,7 +3,7 @@ import { getGlobalModels } from '@/lib/db/model';
 import { Explanation, Prisma } from '@prisma/client';
 import { ExplanationPartial, ExplanationPartialWithRelations, NeuronWithPartialRelations } from 'prisma/generated/zod';
 import { PUBLIC_ACTIVATIONS_USER_IDS } from '../env';
-import { getSourceSetNameFromSource } from '../utils/source';
+import { getSourceSetNameFromSource, isSourceSetInRelease } from '../utils/source';
 import { AuthenticatedUser } from '../with-user';
 import { ensureNeuronRowForFeature } from './neuron-dashboard';
 import {
@@ -126,6 +126,20 @@ export const searchExplanationsReleaseVec = async (
 ) => {
   await assertUserCanAccessRelease(releaseName, user);
 
+  // The release's sources this user can see, from the same catalog the rest of the site reads: each
+  // source of a source set in the release (the neurons release holds every model's neurons set, see
+  // isSourceSetInRelease), with dashboards, on a model, set and source the user can access. A public
+  // release can hold a private model's set, so the release's own visibility is not enough.
+  const accessibleModels = await getGlobalModels(user);
+  const sources = accessibleModels.flatMap((model) =>
+    model.sourceSets
+      .filter((sourceSet) => isSourceSetInRelease(sourceSet, releaseName))
+      .flatMap((sourceSet) => sourceSet.sources.map((source) => Prisma.sql`(${model.id}, ${source.id})`)),
+  );
+  if (sources.length === 0) {
+    return [];
+  }
+
   return (await prisma.$transaction(async (tx) => {
     await setHnswParams(tx);
 
@@ -133,18 +147,7 @@ export const searchExplanationsReleaseVec = async (
     SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName",
         1 - (embedding <=> ${queryEmbedding}::vector) AS cosine_similarity
     FROM "Explanation" e
-    WHERE (e."modelId", e."layer") IN (
-      SELECT
-        "Source"."modelId",
-        "Source"."id"
-      FROM
-        "SourceSet"
-        JOIN "Source" ON "setName" = "SourceSet".name
-      WHERE
-        "releaseName" = ${releaseName}
-        and "Source"."hasDashboards" = true
-        and "SourceSet"."hasDashboards" = true
-    )
+    WHERE (e."modelId", e."layer") IN (${Prisma.join(sources)})
     ORDER BY (embedding <=> ${queryEmbedding}::vector)
     LIMIT ${MAX_EXPLANATION_SEARCH_RESULTS}
     OFFSET ${offset || 0};
