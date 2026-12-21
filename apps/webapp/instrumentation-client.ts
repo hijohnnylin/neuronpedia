@@ -2,6 +2,7 @@
 // The config you add here will be used whenever a users loads a page in their browser.
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
+import { scrubSensitiveUrls } from '@/lib/sentry-scrub';
 import {
   DENY_URLS,
   IGNORE_ERRORS,
@@ -37,7 +38,12 @@ Sentry.init({
   // Errors from browser extensions, injected scripts and in-app browsers. See sentry-client-filters.ts.
   denyUrls: DENY_URLS,
   ignoreErrors: IGNORE_ERRORS,
-  beforeSend: dropUnownedErrors,
+  beforeSend: (event, hint) => {
+    const kept = dropUnownedErrors(event, hint);
+    return kept && scrubSensitiveUrls(kept);
+  },
+  // Sign-in links carry the email address and token in the URL. See lib/sentry-scrub.ts.
+  beforeSendTransaction: scrubSensitiveUrls,
 
   // Matches the 25% the server and edge runtimes sample at (see lib/sentry-sampling.ts). A flat
   // rate rather than that sampler because its route exclusions are server-side routes, and

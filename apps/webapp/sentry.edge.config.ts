@@ -4,6 +4,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import { tracesSampler } from '@/lib/sentry-sampling';
+import { scrubSensitiveUrls } from '@/lib/sentry-scrub';
 import * as Sentry from '@sentry/nextjs';
 
 Sentry.init({
@@ -13,6 +14,10 @@ Sentry.init({
   enabled: !!process.env.SENTRY_DSN,
 
   tracesSampler,
+
+  // Sign-in links carry the email address and token in the URL. See lib/sentry-scrub.ts.
+  beforeSend: scrubSensitiveUrls,
+  beforeSendTransaction: scrubSensitiveUrls,
 
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,
