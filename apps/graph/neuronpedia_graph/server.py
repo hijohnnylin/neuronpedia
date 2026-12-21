@@ -196,6 +196,7 @@ if TYPE_CHECKING:
         generate_graph_crm,
         load_crm_model,
     )
+    from neuronpedia_graph.crm_steering import generate_steered_crm
 
 if ATTRIBUTION_ENGINE == "circuit-tracer":
     from circuit_tracer.replacement_model import ReplacementModel
@@ -208,6 +209,7 @@ elif ATTRIBUTION_ENGINE == "lm-saes-crm":
         generate_graph_crm,
         load_crm_model,
     )
+    from neuronpedia_graph.crm_steering import generate_steered_crm
 else:
     raise ValueError(f"ATTRIBUTION_ENGINE must be 'circuit-tracer' or 'lm-saes-crm', got {ATTRIBUTION_ENGINE!r}")
 
@@ -738,6 +740,13 @@ def steer_handler(req_data: SteerRequest):
 
         # Validate that if ablate is True, delta must be None
         for feature in req_data.features:
+            # Only the complete replacement model has these. Steering the transcoder feature with
+            # the same index instead would answer a question nobody asked.
+            if feature.feature_type == "lorsa" and ATTRIBUTION_ENGINE != "lm-saes-crm":
+                return JSONResponse(
+                    content={"error": "This model has no Lorsa features to steer"},
+                    status_code=400,
+                )
             if feature.ablate and feature.delta is not None:
                 return JSONResponse(
                     content={"error": "When ablate is True, delta must be None"},
@@ -784,29 +793,30 @@ def steer_handler(req_data: SteerRequest):
 
         print(f"Received steer request: {req_data}")
 
-        _, activations = model.get_activations(req_data.prompt, sparse=True)
-
+        # The complete replacement model takes the features as they are; see crm_steering.
         intervention_tuples = []
-        for f in req_data.features:
-            if f.steer_generated_tokens:
-                intervention_tuples.append(
-                    (
-                        f.layer,
-                        # TODO: double check this
-                        slice(sequence_length, None, None),
-                        f.index,
-                        0 if f.ablate else activations[(f.layer, f.token_active_position, f.index)] + f.delta,
+        if ATTRIBUTION_ENGINE != "lm-saes-crm":
+            _, activations = model.get_activations(req_data.prompt, sparse=True)
+            for f in req_data.features:
+                if f.steer_generated_tokens:
+                    intervention_tuples.append(
+                        (
+                            f.layer,
+                            # TODO: double check this
+                            slice(sequence_length, None, None),
+                            f.index,
+                            0 if f.ablate else activations[(f.layer, f.token_active_position, f.index)] + f.delta,
+                        )
                     )
-                )
-            else:
-                intervention_tuples.append(
-                    (
-                        f.layer,
-                        f.steer_position,
-                        f.index,
-                        0 if f.ablate else activations[(f.layer, f.token_active_position, f.index)] + f.delta,
+                else:
+                    intervention_tuples.append(
+                        (
+                            f.layer,
+                            f.steer_position,
+                            f.index,
+                            0 if f.ablate else activations[(f.layer, f.token_active_position, f.index)] + f.delta,
+                        )
                     )
-                )
 
         # Decided once, for both runs, the way the inference server decides them: the request's
         # knobs, else the checkpoint's generation_config.json, else neutral.
@@ -835,17 +845,27 @@ def steer_handler(req_data: SteerRequest):
         # reset the seed
         if req_data.seed is not None:
             torch.manual_seed(req_data.seed)
-        steered_tokenized, steered_logits = generate_steered(
-            model,
-            req_data.prompt,
-            intervention_tuples,
-            # One more than the default run asks for, as this endpoint has always requested. The
-            # loops below index the steered tokens by the *default* run's length, so a steered run
-            # that is shorter reads off the end.
-            max_new_tokens=req_data.n_tokens + 1,
-            sampling=sampling,
-            freeze_attention=req_data.freeze_attention,
-        )
+        # One more than the default run asks for, as this endpoint has always requested.
+        steered_max_new_tokens = req_data.n_tokens + 1
+        if ATTRIBUTION_ENGINE == "lm-saes-crm":
+            steered_tokenized, steered_logits = generate_steered_crm(
+                crm_model,
+                crm_replacement_modules,
+                req_data.prompt,
+                req_data.features,
+                max_new_tokens=steered_max_new_tokens,
+                sampling=sampling,
+                freeze_attention=req_data.freeze_attention,
+            )
+        else:
+            steered_tokenized, steered_logits = generate_steered(
+                model,
+                req_data.prompt,
+                intervention_tuples,
+                max_new_tokens=steered_max_new_tokens,
+                sampling=sampling,
+                freeze_attention=req_data.freeze_attention,
+            )
 
         steered_tokenized_str_tokens = [model.tokenizer.decode([token]) for token in steered_tokenized]
         steered_generation = "".join(steered_tokenized_str_tokens)
@@ -883,8 +903,8 @@ def steer_handler(req_data: SteerRequest):
                 )
             # steered_logits only contains generation-step logits (no prompt positions),
             # so we offset the index: position 0 in steered_logits = sequence_length - 1
-            # in the full token sequence.
-            for i in range(len(default_tokenized_str_tokens)):
+            # in the full token sequence. Steering can bring on EOS before the default run's length.
+            for i in range(min(len(default_tokenized_str_tokens), len(steered_tokenized_str_tokens))):
                 if i < sequence_length - 1:
                     topk_steered_by_token.append(LogitsByToken(token=steered_tokenized_str_tokens[i], top_logits=[]))
                     continue

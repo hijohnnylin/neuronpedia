@@ -1,4 +1,5 @@
 import ATTRIBUTION_GRAPH_SCHEMA from '@/app/api/graph/graph-schema.json';
+import type { SteerFeature } from '@/lib/api/graph-types';
 import { DEFAULT_CREATOR_USER_ID, NEXT_PUBLIC_URL } from '@/lib/env';
 import { GraphMetadata } from '@/prisma/generated/zod';
 import cuid from 'cuid';
@@ -191,6 +192,12 @@ export function makeGraphPublicAccessGraphUri(modelId: string, slug: string) {
 
 export function makeGraphPublicAccessGraphUrl(modelId: string, slug: string) {
   return `${NEXT_PUBLIC_URL}${makeGraphPublicAccessGraphUri(modelId, slug)}`;
+}
+
+// The graph server's name for a feature's kind. A transcoder and a Lorsa feature in the same layer can
+// share an index, and both encode to the same `node.feature`, so steering has to say which it means.
+export function getSteerFeatureType(node: CLTGraphNode): SteerFeature['feature_type'] {
+  return node.feature_type === 'lorsa' ? 'lorsa' : 'transcoder';
 }
 
 export function nodeTypeHasFeatureDetail(node: CLTGraphNode): boolean {

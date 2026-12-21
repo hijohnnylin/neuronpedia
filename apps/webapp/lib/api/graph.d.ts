@@ -403,6 +403,13 @@ export interface components {
       ablate: boolean;
       /** Delta */
       delta?: number | null;
+      /**
+       * Feature Type
+       * @description Which kind of feature `layer` and `index` name: a transcoder (MLP) feature or a Lorsa (attention) one. Only models with Lorsa sources, such as qwen3-1.7b, accept `lorsa`.
+       * @default transcoder
+       * @enum {string}
+       */
+      feature_type: 'transcoder' | 'lorsa';
       /** Index */
       index: number;
       /** Layer */

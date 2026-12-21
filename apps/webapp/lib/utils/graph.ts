@@ -359,6 +359,11 @@ export const SteerLogitFeatureSchema: yup.ObjectSchema<SteerFeature> = yup.objec
   steer_generated_tokens: yup.boolean().required('Steer generated tokens is required'),
   delta: yup.number().nullable(),
   ablate: yup.boolean().required('Ablate is required'),
+  // Defaulted so requests that predate Lorsa steering keep meaning a transcoder feature.
+  feature_type: yup
+    .string()
+    .oneOf(['transcoder', 'lorsa'] as const)
+    .default('transcoder'),
 });
 
 export type SteerLogitFeature = SteerFeature;
@@ -433,6 +438,7 @@ export type SteeredPositionIdentifier = {
   modelId: string;
   layer: number;
   index: number;
+  featureType: SteerFeature['feature_type'];
   tokenActivePosition: number;
 };
 

@@ -102,8 +102,9 @@ class _SequenceCollector(BaseStreamer):
 def _require_interp_engine(model: Any) -> None:
     """Refuse a model this endpoint cannot generate on, saying which one it got.
 
-    Every circuit-tracer replacement model sets `backend` on the instance, so its absence and its
-    value are two different misconfigurations and read as such.
+    Every circuit-tracer replacement model reports a `backend`, and so does the lm-saes-crm engine's
+    interp_engine model, so its absence and its value are two different misconfigurations and read
+    as such.
     """
     engine = getattr(model, "backend", None)
     if engine == "interp_engine":
@@ -111,9 +112,8 @@ def _require_interp_engine(model: Any) -> None:
     if engine is None:
         raise NotImplementedError(
             f"/steer needs a circuit-tracer replacement model and got a {type(model).__name__}, "
-            "which reports no `backend`. The lm-saes-crm attribution engine loads a model of its "
-            "own, and the rest of this handler needs the replacement model's intervention methods "
-            "as well as this one."
+            "which reports no `backend`. The lm-saes-crm attribution engine can steer too, but only "
+            "with model engine 'interp_engine', its default."
         )
     raise NotImplementedError(
         f"/steer cannot generate with model engine {engine!r}; it supports 'interp_engine', which "

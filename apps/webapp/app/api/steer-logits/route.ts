@@ -14,7 +14,7 @@ import { NextResponse } from 'next/server';
  *       Generates default and steered completions from an attribution graph prompt, returning top logits for each generated token.
  *       This is equivalent to the steer button in the /circuit-tracer subgraph (bottom left). In our example, we negatively steer on a "Texas" feature to have the model generate "Albany" instead of "Austin".
  *       To get the token positions to steer on, you first tokenize the prompt using the `/api/graph/tokenize` endpoint.
- *       This endpoint currently supports only `gemma-2-2b` and `qwen3-4b`.
+ *       This endpoint currently supports only `gemma-2-2b`, `qwen3-4b` and `qwen3-1.7b`.
  *     tags:
  *       - Attribution Graphs
  *     requestBody:
@@ -30,8 +30,8 @@ import { NextResponse } from 'next/server';
  *             properties:
  *               modelId:
  *                 type: string
- *                 enum: [gemma-2-2b, qwen3-4b]
- *                 description: The model id to steer. Only `gemma-2-2b` and `qwen3-4b` are supported currently. Email us if you need other models supported.
+ *                 enum: [gemma-2-2b, qwen3-4b, qwen3-1.7b]
+ *                 description: The model id to steer. Only `gemma-2-2b`, `qwen3-4b` and `qwen3-1.7b` are supported currently. Email us if you need other models supported.
  *                 example: gemma-2-2b
  *               sourceSetName:
  *                 type: string
@@ -84,6 +84,12 @@ import { NextResponse } from 'next/server';
  *                       type: boolean
  *                       description: Whether to ablate this feature instead of applying `delta`.
  *                       example: false
+ *                     feature_type:
+ *                       type: string
+ *                       enum: [transcoder, lorsa]
+ *                       default: transcoder
+ *                       description: Which kind of feature `layer` and `index` name. `lorsa` (attention) features exist only for `qwen3-1.7b`, whose graph nodes have `feature_type` "lorsa" for them; every other feature node is a `transcoder` feature.
+ *                       example: transcoder
  *               nTokens:
  *                 type: integer
  *                 description: Number of completion tokens to generate.

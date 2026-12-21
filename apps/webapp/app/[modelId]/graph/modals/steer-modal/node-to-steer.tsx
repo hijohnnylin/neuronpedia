@@ -285,6 +285,7 @@ export default function NodeToSteer({
                               !(
                                 f.layer === nodeSteerIdentifier.layer &&
                                 f.index === nodeSteerIdentifier.index &&
+                                f.feature_type === nodeSteerIdentifier.featureType &&
                                 f.steer_position === i &&
                                 f.token_active_position === nodeSteerIdentifier.tokenActivePosition
                               ),
@@ -362,6 +363,7 @@ export default function NodeToSteer({
                           !(
                             f.layer === nodeSteerIdentifier.layer &&
                             f.index === nodeSteerIdentifier.index &&
+                            f.feature_type === nodeSteerIdentifier.featureType &&
                             f.steer_generated_tokens
                           ),
                       ),

@@ -62,6 +62,8 @@ from transformer_lens.hook_points import HookPoint
 FROZEN_ATTN_IMPL = "crm_frozen_eager"
 # Set on a norm module while its gain is being measured, to keep the freeze hook re-entrant.
 _PROBING = "_crm_probing"
+# Set on an attention module to a function that sees its probabilities and returns the ones to use.
+_ATTENTION_TAP = "_crm_attention_tap"
 
 
 def _input_tensor(args: tuple, kwargs: dict) -> torch.Tensor:
@@ -113,6 +115,10 @@ def _frozen_eager_attention(module, query, key, value, attention_mask, **kwargs)
             f"{family.__name__}'s eager attention returned no probabilities, so they cannot be frozen."
         )
 
+    tap = getattr(module, _ATTENTION_TAP, None)
+    if tap is not None:
+        attn_weights = tap(attn_weights)
+
     n_rep = getattr(module, "num_key_value_groups", None) or query.shape[1] // value.shape[1]
     frozen = torch.matmul(attn_weights.detach(), _repeat_kv(value, n_rep))
     return frozen.transpose(1, 2).contiguous(), attn_weights
@@ -128,6 +134,15 @@ def _register_frozen_attention() -> None:
     # transformers looks the mask builder up under the same key as the attention implementation.
     # Without this the model runs with no causal mask at all -- and still produces numbers.
     ALL_MASK_ATTENTION_FUNCTIONS.register(FROZEN_ATTN_IMPL, ALL_MASK_ATTENTION_FUNCTIONS["eager"])
+
+
+def _probe_norm(module: nn.Module, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """``rms_norm_parts``, marking the norm while it runs so this module's hooks step aside."""
+    setattr(module, _PROBING, True)
+    try:
+        return rms_norm_parts(module, x)
+    finally:
+        setattr(module, _PROBING, False)
 
 
 def _is_norm(module: nn.Module) -> bool:
@@ -178,10 +193,14 @@ class _Block:
 class InterpEngineLanguageModel:
     """A llamascopium ``LanguageModel`` whose forward pass is a HuggingFace model.
 
-    Covers the attribution path only. The training and analysis surfaces (``trace``,
-    ``to_activations``, ``preprocess_raw_data``) are deliberately absent, because nothing on that
-    path calls them.
+    Covers attribution, plus the few hooks ``crm_steering`` steers through. The training and
+    analysis surfaces (``trace``, ``to_activations``, ``preprocess_raw_data``) are deliberately
+    absent, because nothing on either path calls them.
     """
+
+    # What runs the forward pass, under the name circuit-tracer's replacement models report it, so
+    # that `steer_generation` can tell it is holding a HuggingFace model.
+    backend = "interp_engine"
 
     def __init__(
         self,
@@ -346,6 +365,20 @@ class InterpEngineLanguageModel:
                 handle.remove()
             self._norm_listeners.clear()
 
+    def _input_norm(self, hook_point_in: str) -> nn.Module:
+        """The norm whose pre-gain output a replacement module encodes."""
+        suffix = ".hook_normalized"
+        if not hook_point_in.endswith(suffix):
+            raise NotImplementedError(
+                f"This backend reads replacement-module inputs at {suffix} points; {hook_point_in!r} is not one."
+            )
+        norm = self._resolve_norm(hook_point_in.removesuffix(suffix))
+        if not (_is_norm(norm) and is_rms_norm(norm)):
+            raise NotImplementedError(
+                f"{type(norm).__name__} is not an RMS-style norm, so its normalized input cannot be recomputed."
+            )
+        return norm
+
     def _read_normalized(self, hook_point_in: str, sae: SparseDictionary) -> Any:
         """Hand a replacement module the normalized residual TransformerLens would have shown it.
 
@@ -356,26 +389,26 @@ class InterpEngineLanguageModel:
         so the gradient path from this module's features back into the model is the one
         TransformerLens would have built.
         """
-        suffix = ".hook_normalized"
-        if not hook_point_in.endswith(suffix):
-            raise NotImplementedError(
-                f"This backend reads replacement-module inputs at {suffix} points; {hook_point_in!r} is not one."
-            )
-        norm = self._resolve_norm(hook_point_in.removesuffix(suffix))
+        norm = self._input_norm(hook_point_in)
 
         def listener(normalized: torch.Tensor) -> None:
             self._encoded[id(sae)] = sae.encode(normalized, hook_attn_scores=True)
 
         return self._norm_freeze(norm, listener=listener)
 
-    def _splice(self, out_name: str, sae: SparseDictionary, error_hook: HookPoint) -> Any:
-        """Replace a sublayer's output with the replacement module's reconstruction plus its error."""
+    def _output_module(self, out_name: str) -> nn.Module:
+        """The module whose output is the sublayer output a replacement module reconstructs."""
         address = mappers.tlens_hook_to_point(out_name, self.engine)
         module, side = self.engine.resolve_point(address.name, address.layer, stream=address.stream)
         if side != "output":
             raise NotImplementedError(
-                f"{out_name!r} resolves to the {side} of a module, and only outputs can be spliced."
+                f"{out_name!r} resolves to the {side} of a module, and only outputs can be replaced."
             )
+        return module
+
+    def _splice(self, out_name: str, sae: SparseDictionary, error_hook: HookPoint) -> Any:
+        """Replace a sublayer's output with the replacement module's reconstruction plus its error."""
+        module = self._output_module(out_name)
 
         def hook(_module, _args, output):
             encoded = self._encoded.pop(id(sae), None)
@@ -604,11 +637,7 @@ class InterpEngineLanguageModel:
             if getattr(module, _PROBING, False):
                 return None
             x = _input_tensor(args, kwargs)
-            setattr(module, _PROBING, True)
-            try:
-                scale, gain = rms_norm_parts(module, x)
-            finally:
-                setattr(module, _PROBING, False)
+            scale, gain = _probe_norm(module, x)
             scale = scale.detach()
             normalized = (x.float() / scale).to(x.dtype)
             if (recorded := self._scale_names.get(id(module))) is not None:
@@ -660,6 +689,43 @@ class InterpEngineLanguageModel:
         """Norm scales are recorded by the freeze hook, which already holds the value."""
         return name in self._scale_names.values()
 
+    # --- what steering reads and writes through ---------------------------------
+    #
+    # Unlike the attribution hooks above, none of these rebuilds a value it only means to observe,
+    # so a run that steers nothing computes exactly what the plain HuggingFace model does.
+
+    def ensure_tokenized(self, prompt: str) -> torch.Tensor:
+        """The prompt's token ids, as the 1D tensor circuit-tracer's method of this name returns."""
+        return torch.tensor(self.tokenizer(prompt).input_ids, device=self.device)
+
+    def listen_normalized(self, hook_point_in: str, fn: Callable[[torch.Tensor], None]) -> Any:
+        """Call ``fn`` with the tensor a replacement module encodes, leaving the norm's output alone."""
+
+        def hook(module, args, kwargs, _output):
+            if getattr(module, _PROBING, False):
+                return
+            x = _input_tensor(args, kwargs)
+            scale, _gain = _probe_norm(module, x)
+            fn((x.float() / scale).to(x.dtype))
+
+        return self._input_norm(hook_point_in).register_forward_hook(hook, with_kwargs=True)
+
+    def transform_output(self, hook_point_out: str, fn: Callable[[torch.Tensor], torch.Tensor]) -> Any:
+        """Pass a sublayer's output through ``fn``."""
+
+        def hook(_module, _args, output):
+            return ie_hooks.replace_hidden(output, fn(ie_hooks.extract_hidden(output)))
+
+        return self._output_module(hook_point_out).register_forward_hook(hook)
+
+    def tap_attention(self, layer: int, fn: Callable[[torch.Tensor], torch.Tensor]) -> Any:
+        """Pass a layer's attention probabilities through ``fn`` before they weight the values."""
+        module = self.arch.attn_module(layer)
+        if getattr(module, _ATTENTION_TAP, None) is not None:
+            raise RuntimeError(f"Layer {layer}'s attention is already tapped.")
+        setattr(module, _ATTENTION_TAP, fn)
+        return _AttentionTapHandle(module)
+
     # --- entry points ----------------------------------------------------------
 
     def attribute(
@@ -700,6 +766,14 @@ class InterpEngineLanguageModel:
 class _NullHandle:
     def remove(self) -> None:
         pass
+
+
+class _AttentionTapHandle:
+    def __init__(self, module: nn.Module):
+        self._module = module
+
+    def remove(self) -> None:
+        setattr(self._module, _ATTENTION_TAP, None)
 
 
 class _TrackedHandle:

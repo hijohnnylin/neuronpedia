@@ -18,6 +18,7 @@ keys come from ``circuit_tracer``'s ``build_model`` and are pinned by the publis
 """
 
 import os
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -78,6 +79,10 @@ class ForwardPassRequest(GraphSchema):
     desired_logit_prob: float = 0.95
 
 
+# A layer of a complete replacement model has one of each, with separate feature indices.
+SteerFeatureType = Literal["transcoder", "lorsa"]
+
+
 class SteerFeature(GraphSchema):
     """One feature intervention.
 
@@ -92,6 +97,13 @@ class SteerFeature(GraphSchema):
     steer_generated_tokens: bool = False
     delta: float | None = None
     ablate: bool = False
+    feature_type: SteerFeatureType = Field(
+        default="transcoder",
+        description=(
+            "Which kind of feature `layer` and `index` name: a transcoder (MLP) feature or a Lorsa (attention) "
+            "one. Only models with Lorsa sources, such as qwen3-1.7b, accept `lorsa`."
+        ),
+    )
 
 
 class SteerRequest(GraphSchema):

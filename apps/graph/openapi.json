@@ -539,6 +539,16 @@
             ],
             "title": "Delta"
           },
+          "feature_type": {
+            "default": "transcoder",
+            "description": "Which kind of feature `layer` and `index` name: a transcoder (MLP) feature or a Lorsa (attention) one. Only models with Lorsa sources, such as qwen3-1.7b, accept `lorsa`.",
+            "enum": [
+              "transcoder",
+              "lorsa"
+            ],
+            "title": "Feature Type",
+            "type": "string"
+          },
           "index": {
             "title": "Index",
             "type": "integer"

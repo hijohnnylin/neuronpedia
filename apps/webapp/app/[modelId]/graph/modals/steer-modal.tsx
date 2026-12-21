@@ -5,6 +5,7 @@ import {
   getFeatureIdFromLayerAndIndex,
   getIndexFromFeatureAndGraph,
   getLayerFromFeatureAndGraph,
+  getSteerFeatureType,
   nodeTypeHasFeatureDetail,
 } from '@/app/[modelId]/graph/utils';
 import CustomTooltip from '@/components/custom-tooltip';
@@ -112,19 +113,26 @@ export default function SteerModal() {
     modelId,
     layer: getLayerFromFeatureAndGraph(modelId, node, selectedGraph),
     index: getIndexFromFeatureAndGraph(modelId, node, selectedGraph),
+    featureType: getSteerFeatureType(node),
     tokenActivePosition: node.ctx_idx,
   });
 
-  const makeNodeSourceId = (node: CLTGraphNode): string =>
-    `${getLayerFromFeatureAndGraph(modelId, node, selectedGraph)}-${selectedMetadataGraph?.sourceSetName}`;
+  const makeNodeSourceId = (node: CLTGraphNode): string => {
+    // Lorsa features live in a source set of their own, which the graph names.
+    const lorsaSourceSet = selectedGraph?.metadata.feature_details?.neuronpedia_lorsa_source_set;
+    const sourceSet =
+      node.feature_type === 'lorsa' && lorsaSourceSet ? lorsaSourceSet : selectedMetadataGraph?.sourceSetName;
+    return `${getLayerFromFeatureAndGraph(modelId, node, selectedGraph)}-${sourceSet}`;
+  };
 
-  // checks if a node (identified by layer, index, and token active position) is steered at all
+  // checks if a node (identified by layer, index, feature type, and token active position) is steered at all
   const isSteered = useCallback(
     (identifier: SteeredPositionIdentifier) =>
       steeredPositions.find(
         (f) =>
           f.layer === identifier.layer &&
           f.index === identifier.index &&
+          f.feature_type === identifier.featureType &&
           f.token_active_position === identifier.tokenActivePosition,
       ) !== undefined,
     [steeredPositions],
@@ -165,6 +173,7 @@ export default function SteerModal() {
         (f) =>
           f.layer === identifier.layer &&
           f.index === identifier.index &&
+          f.feature_type === identifier.featureType &&
           f.steer_position === position &&
           f.token_active_position === identifier.tokenActivePosition,
       ),
@@ -177,7 +186,7 @@ export default function SteerModal() {
       const newDelta = ablate ? null : delta;
 
       // Track the last changed token position for this node
-      const nodeKey = `${identifier.layer}-${identifier.index}-${identifier.tokenActivePosition}`;
+      const nodeKey = `${identifier.layer}-${identifier.featureType}-${identifier.index}-${identifier.tokenActivePosition}`;
       setLastChangedTokenPositions((prev) => {
         const newMap = new Map(prev);
         newMap.set(nodeKey, position);
@@ -189,6 +198,7 @@ export default function SteerModal() {
           (f) =>
             f.layer === identifier.layer &&
             f.index === identifier.index &&
+            f.feature_type === identifier.featureType &&
             f.steer_position === position &&
             f.token_active_position === identifier.tokenActivePosition,
         );
@@ -200,6 +210,7 @@ export default function SteerModal() {
             {
               layer: identifier.layer,
               index: identifier.index,
+              feature_type: identifier.featureType,
               delta: newDelta,
               steer_position: position,
               ablate,
@@ -213,6 +224,7 @@ export default function SteerModal() {
         return prevSteeredPositions.map((f) =>
           f.layer === identifier.layer &&
           f.index === identifier.index &&
+          f.feature_type === identifier.featureType &&
           f.steer_position === position &&
           f.token_active_position === identifier.tokenActivePosition
             ? { ...f, delta: newDelta, ablate }
@@ -225,7 +237,7 @@ export default function SteerModal() {
 
   const getLastChangedTokenPosition = useCallback(
     (identifier: SteeredPositionIdentifier): number | undefined => {
-      const nodeKey = `${identifier.layer}-${identifier.index}-${identifier.tokenActivePosition}`;
+      const nodeKey = `${identifier.layer}-${identifier.featureType}-${identifier.index}-${identifier.tokenActivePosition}`;
       return lastChangedTokenPositions.get(nodeKey);
     },
     [lastChangedTokenPositions],
@@ -239,6 +251,7 @@ export default function SteerModal() {
             !(
               f.layer === identifier.layer &&
               f.index === identifier.index &&
+              f.feature_type === identifier.featureType &&
               f.token_active_position === identifier.tokenActivePosition
             ),
         ),
@@ -252,6 +265,7 @@ export default function SteerModal() {
       (f) =>
         f.layer === nodeSteerIdentifier.layer &&
         f.index === nodeSteerIdentifier.index &&
+        f.feature_type === nodeSteerIdentifier.featureType &&
         f.steer_generated_tokens &&
         f.token_active_position === nodeSteerIdentifier.tokenActivePosition,
     );
@@ -268,6 +282,7 @@ export default function SteerModal() {
         (f) =>
           f.layer === nodeSteerIdentifier.layer &&
           f.index === nodeSteerIdentifier.index &&
+          f.feature_type === nodeSteerIdentifier.featureType &&
           f.steer_generated_tokens &&
           f.token_active_position === nodeSteerIdentifier.tokenActivePosition,
       );
@@ -276,6 +291,7 @@ export default function SteerModal() {
         return prevSteeredPositions.map((f) =>
           f.layer === nodeSteerIdentifier.layer &&
           f.index === nodeSteerIdentifier.index &&
+          f.feature_type === nodeSteerIdentifier.featureType &&
           f.steer_generated_tokens &&
           f.token_active_position === nodeSteerIdentifier.tokenActivePosition
             ? { ...f, delta: newDelta, ablate }
@@ -287,6 +303,7 @@ export default function SteerModal() {
         {
           layer: nodeSteerIdentifier.layer,
           index: nodeSteerIdentifier.index,
+          feature_type: nodeSteerIdentifier.featureType,
           delta: newDelta,
           ablate,
           steer_generated_tokens: true,
@@ -303,7 +320,10 @@ export default function SteerModal() {
     }
     // find the first delta for this feature at any position
     const firstDelta = steeredPositions.find(
-      (f) => f.layer === nodeSteerIdentifier.layer && f.index === nodeSteerIdentifier.index,
+      (f) =>
+        f.layer === nodeSteerIdentifier.layer &&
+        f.index === nodeSteerIdentifier.index &&
+        f.feature_type === nodeSteerIdentifier.featureType,
     )?.delta;
     if (firstDelta === undefined) {
       return false;
@@ -339,6 +359,7 @@ export default function SteerModal() {
           !(
             f.layer === nodeSteerIdentifier.layer &&
             f.index === nodeSteerIdentifier.index &&
+            f.feature_type === nodeSteerIdentifier.featureType &&
             f.token_active_position === nodeSteerIdentifier.tokenActivePosition
           ),
       );
@@ -351,6 +372,7 @@ export default function SteerModal() {
         newSteeredPositionFeatures.push({
           layer: nodeSteerIdentifier.layer,
           index: nodeSteerIdentifier.index,
+          feature_type: nodeSteerIdentifier.featureType,
           token_active_position: nodeSteerIdentifier.tokenActivePosition,
           delta: delta === 0 ? null : delta,
           ablate: delta === 0,
@@ -362,6 +384,7 @@ export default function SteerModal() {
       newSteeredPositionFeatures.push({
         layer: nodeSteerIdentifier.layer,
         index: nodeSteerIdentifier.index,
+        feature_type: nodeSteerIdentifier.featureType,
         delta: delta === 0 ? null : delta,
         ablate: delta === 0,
         steer_generated_tokens: true,
@@ -481,6 +504,7 @@ export default function SteerModal() {
           (node) =>
             f.layer === getLayerFromFeatureAndGraph(modelId, node, selectedGraph) &&
             f.index === getIndexFromFeatureAndGraph(modelId, node, selectedGraph) &&
+            f.feature_type === getSteerFeatureType(node) &&
             f.steer_generated_tokens &&
             f.token_active_position === node.ctx_idx,
         );
@@ -489,6 +513,7 @@ export default function SteerModal() {
         (node) =>
           f.layer === getLayerFromFeatureAndGraph(modelId, node, selectedGraph) &&
           f.index === getIndexFromFeatureAndGraph(modelId, node, selectedGraph) &&
+          f.feature_type === getSteerFeatureType(node) &&
           f.steer_position === position &&
           f.token_active_position === node.ctx_idx,
       );
@@ -775,6 +800,7 @@ export default function SteerModal() {
                             ...prevSteeredPositions,
                             {
                               ...makeNodeSteerIdentifier(node),
+                              feature_type: getSteerFeatureType(node),
                               delta: getDeltaToAddForMultiplier(node, STEER_STRENGTH_ADDED_MULTIPLIER_CUSTOM_GRAPH),
                               ablate: false,
                               steer_position: node.ctx_idx,
@@ -1004,14 +1030,9 @@ export default function SteerModal() {
                                 className="flex flex-row items-center justify-between gap-x-1.5"
                               >
                                 <NodeToSteer
-                                  nodeSteerIdentifier={{
-                                    modelId,
-                                    layer: getLayerFromFeatureAndGraph(modelId, customNode, selectedGraph),
-                                    index: getIndexFromFeatureAndGraph(modelId, customNode, selectedGraph),
-                                    tokenActivePosition: customNode.ctx_idx,
-                                  }}
+                                  nodeSteerIdentifier={makeNodeSteerIdentifier(customNode)}
                                   isCustomSteerNode
-                                  sourceId={`${getLayerFromFeatureAndGraph(modelId, customNode, selectedGraph)}-${selectedMetadataGraph?.sourceSetName}`}
+                                  sourceId={makeNodeSourceId(customNode)}
                                   node={customNode}
                                   label={getOverrideClerpForNode(customNode) || ''}
                                   selectedGraph={selectedGraph}
@@ -1030,12 +1051,9 @@ export default function SteerModal() {
                                   }
                                   setAllTokensDelta={setAllTokensDelta}
                                   isSteering={isSteering}
-                                  lastChangedTokenPosition={getLastChangedTokenPosition({
-                                    modelId,
-                                    layer: getLayerFromFeatureAndGraph(modelId, customNode, selectedGraph),
-                                    index: getIndexFromFeatureAndGraph(modelId, customNode, selectedGraph),
-                                    tokenActivePosition: customNode.ctx_idx,
-                                  })}
+                                  lastChangedTokenPosition={getLastChangedTokenPosition(
+                                    makeNodeSteerIdentifier(customNode),
+                                  )}
                                   unsteerablePositions={unsteerablePositions}
                                 />
                                 <Button
@@ -1058,6 +1076,7 @@ export default function SteerModal() {
                                             customNode,
                                             selectedGraph,
                                           ) &&
+                                        f.feature_type === getSteerFeatureType(customNode) &&
                                         f.token_active_position === customNode.ctx_idx,
                                     )
                                       ? 'hidden'
@@ -1379,6 +1398,7 @@ export default function SteerModal() {
                                                     i === f.steer_position &&
                                                     m.layer === f.layer &&
                                                     m.index === f.index &&
+                                                    m.feature_type === f.feature_type &&
                                                     m.token_active_position === f.token_active_position,
                                                 )
                                               ) {
@@ -1484,6 +1504,7 @@ export default function SteerModal() {
                                                 f.steer_generated_tokens &&
                                                 m.layer === f.layer &&
                                                 m.index === f.index &&
+                                                m.feature_type === f.feature_type &&
                                                 m.token_active_position === f.token_active_position,
                                             )
                                           ) {
