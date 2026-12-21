@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
 import JlensIntroVideoModal from './jlens-intro-video-modal';
 import JlensModelSelector, { getNextJlensDemo } from './jlens-model-selector';
 import { useJlensTour } from './jlens-tour';
-import { JLENS_TOUR_GUIDE_BUTTON_ELEMENT_ID, JLENS_TOUR_SEEN_KEY } from './jlens-tour-constants';
+import { JLENS_TOUR_GUIDE_BUTTON_ELEMENT_ID, JLENS_TOUR_MODEL_ID, JLENS_TOUR_SEEN_KEY } from './jlens-tour-constants';
 import { JlensTourStepContext } from './jlens-tour-context';
 import { JLENS_BLOG_URL, JLENS_CONTACT_EMAIL, JLENS_GITHUB_URL, JLENS_HF_URL, JLENS_PAPER_URL } from './jlens-urls';
 
@@ -208,7 +208,10 @@ export default function JlensPageClient({
   }, [markTourSeen, startTour]);
 
   // Auto-start the tour for first-time visitors, including on mobile. Skipped
-  // only when the user is deep-linking to a shared run (`?shareId=...`). On
+  // when the user deep-links to a shared run (`?shareId=...`) or opens a model
+  // other than the tour's: the tour navigates to its own model's share, which
+  // would throw away the model or run they chose. It is not marked seen then,
+  // so a later plain visit to the tour's model still starts it. On
   // subsequent visits we just sync `hasSeenTour` from localStorage so the
   // Tutorial button can hide its "new" indicator.
   useEffect(() => {
@@ -216,7 +219,7 @@ export default function JlensPageClient({
       const seen = localStorage.getItem(JLENS_TOUR_SEEN_KEY) === 'true';
       setHasSeenTour(seen);
       if (seen) return;
-      if (share) return;
+      if (share || modelId !== JLENS_TOUR_MODEL_ID) return;
       markTourSeen();
       startTour();
     } catch (error) {
