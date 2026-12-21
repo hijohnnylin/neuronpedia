@@ -63,7 +63,9 @@ export default function ModelSelector({
                   return true;
                 })
                 .filter((mId) => {
-                  if (showUnlisted || overrideModels) {
+                  // The model already chosen is listed even when unlisted (its page was opened by
+                  // link); other unlisted models stay out of the list.
+                  if (showUnlisted || overrideModels || mId === modelId) {
                     return true;
                   }
                   return globalModels[mId].visibility !== 'UNLISTED';

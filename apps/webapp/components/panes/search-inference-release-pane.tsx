@@ -33,7 +33,13 @@ export default function SearchInferenceReleasePane({ release }: { release?: Sour
       </CardHeader>
       <CardContent className="">
         {release ? (
-          getFirstSourceForRelease(release, Visibility.PUBLIC, true) ? (
+          // An unlisted release is opened by its link, so its own unlisted sources count (see
+          // getFirstSourceSetForRelease: UNLISTED means unlisted or public).
+          getFirstSourceForRelease(
+            release,
+            release.visibility === Visibility.UNLISTED ? Visibility.UNLISTED : Visibility.PUBLIC,
+            true,
+          ) ? (
             <InferenceActivationAllProvider>
               <InferenceSearcher
                 showSourceSets
