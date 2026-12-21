@@ -75,7 +75,12 @@ describe('getActivationsForFeature', () => {
     expect(sourceSetFindUnique.mock.calls[0][0].where).toEqual({
       modelId_name: { modelId: 'qwen3-32b', name: 'neurons' },
     });
-    expect(fetchNeuronDashboard).toHaveBeenCalledWith('https://dashboards.example/v1/qwen3-32b', ids);
+    expect(fetchNeuronDashboard).toHaveBeenCalledWith(
+      'https://dashboards.example/v1/qwen3-32b',
+      ids,
+      undefined,
+      undefined,
+    );
     expect(activationFindMany).not.toHaveBeenCalled();
     expect(neuronFindUnique).not.toHaveBeenCalled();
     expect(loaded).toBe(dashboard);
@@ -150,6 +155,13 @@ describe('getActivationsForFeature errors', () => {
 });
 
 describe('markNearZeroAsNonActivating', () => {
+  it('leaves feature records as they are', async () => {
+    sourceSetFindUnique.mockResolvedValue({ externalDashboardsUrl: 'https://dashboards.example/v2/gemma-2-2b/x' });
+    fetchNeuronDashboard.mockResolvedValue({ ...dashboard, record: null });
+    const { activations, dashboard: loaded } = await getActivationsForFeature(ids);
+    expect(markNearZeroAsNonActivating(activations, loaded!)).toBe(activations);
+  });
+
   it('zeroes only rows whose every value is near zero', async () => {
     sourceSetFindUnique.mockResolvedValue({ externalDashboardsUrl: 'https://dashboards.example/v1/qwen3-32b' });
     fetchNeuronDashboard.mockResolvedValue(dashboard);

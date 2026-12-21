@@ -706,6 +706,10 @@ model SourceSet {
   // base URL of dashboard files outside the database, eg https://dashboards.neuronpedia.org/v1/qwen3-32b
   // when set, the browser reads each feature's dashboard from it (see lib/utils/neuron-dashboards.ts)
   externalDashboardsUrl String?
+  // layout of the files at externalDashboardsUrl. null or "neuron": per-neuron records with gate and up values
+  // over a shared corpus (MLP neuron dashboards). "feature": each feature's Neuron fields and Activation rows
+  // as a SAEDashboard export writes them, so a large set can keep its Activation rows out of the database.
+  externalDashboardsFormat String?
 
   createdAt DateTime @default(now())
 

@@ -92,6 +92,7 @@ export default function FeatureDashboard({
     currentNeuron?.modelId,
     currentNeuron?.layer,
     currentNeuron?.index,
+    crumbSourceSet?.externalDashboardsFormat,
   );
   // Expert and loop position, for models whose dashboard export describes them in its meta.json.
   const moeInfo = useMoeNeuronInfo(isNeuronLayer ? externalDashboardsUrl : null, currentNeuron?.layer);
@@ -115,7 +116,10 @@ export default function FeatureDashboard({
     [currentNeuron, externalDashboard],
   );
   const logHistogram = useMemo(
-    () => (externalDashboard.status === 'ready' ? signedLogHistogram(externalDashboard.dashboard.record) : undefined),
+    () =>
+      externalDashboard.status === 'ready' && externalDashboard.dashboard.record
+        ? signedLogHistogram(externalDashboard.dashboard.record)
+        : undefined,
     [externalDashboard],
   );
   const tokenListGroups = useMemo(() => groupTokenLists(currentNeuron?.tokenLists || []), [currentNeuron?.tokenLists]);

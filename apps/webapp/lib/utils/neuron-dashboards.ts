@@ -6,11 +6,34 @@
 //   ../corpus/docs.txt        UTF-8 text of all documents, shared by the models; ../corpus/docs_offsets.npy
 // The browser reads one neuron with two Range requests, and one document only when the user asks for it.
 // utils/neuron-dashboards-worker serves the files.
+//
+// A source set with externalDashboardsFormat "feature" serves instead, for each of its sources:
+//   features/<source id>.idx      N + 1 byte offsets, little-endian uint64
+//   features/<source id>.json.gz  one gzip member per feature: a FeatureDashboardRecord
+// Those records hold the Neuron fields and Activation rows of a SAEDashboard export, so the set keeps its
+// Neuron and Explanation rows in the database but not its Activation rows. They have no corpus documents.
 
 import { linearHistogram } from '@/lib/utils/neuron-dashboard-histogram';
 import { ActivationPartialWithRelations, NeuronWithPartialRelations } from '@/prisma/generated/zod';
 
 export const NEURON_DASHBOARD_FORMAT_VERSION = 1;
+export const FEATURE_DASHBOARD_FORMAT_VERSION = 1;
+
+// SourceSet.externalDashboardsFormat. Unset means the neuron layout, which came first.
+export const EXTERNAL_DASHBOARDS_FORMAT_NEURON = 'neuron';
+export const EXTERNAL_DASHBOARDS_FORMAT_FEATURE = 'feature';
+
+export function isFeatureDashboardsFormat(format: string | null | undefined) {
+  return format === EXTERNAL_DASHBOARDS_FORMAT_FEATURE;
+}
+
+// Source sets whose files use the neuron layout: those get the two-column view, document text and
+// percentile ranking, which feature records do not support.
+export function hasNeuronFormatDashboards(
+  sourceSet: { externalDashboardsUrl?: string | null; externalDashboardsFormat?: string | null } | null | undefined,
+) {
+  return Boolean(sourceSet?.externalDashboardsUrl) && !isFeatureDashboardsFormat(sourceSet?.externalDashboardsFormat);
+}
 
 // Same value as the private constant in components/activation-item.tsx, which draws these in red.
 export const NEURON_DASHBOARD_BOTTOM_DATA_SOURCE = 'bottom';
@@ -82,12 +105,41 @@ export type NeuronDashboard = {
     | 'frac_nonzero'
     | 'freq_hist_data_bar_values'
     | 'freq_hist_data_bar_heights'
-  >;
+  > &
+    Partial<Pick<NeuronWithPartialRelations, FeatureDashboardNeuronField>>;
   activations: ActivationPartialWithRelations[];
   // The full record, for panels the Neuron row has no fields for (gate and up, echoes, histogram).
-  record: NeuronDashboardRecord;
+  // Null for feature records, which have no such panels.
+  record: NeuronDashboardRecord | null;
   // The source document of each activation row, by activation id, to load the full text on request.
   docRefs: Record<string, NeuronDashboardDocRef>;
+};
+
+// Neuron fields a feature record may carry beyond the ones every dashboard has.
+export const FEATURE_DASHBOARD_NEURON_FIELDS = [
+  'logits_hist_data_bar_heights',
+  'logits_hist_data_bar_values',
+  'neuron_alignment_indices',
+  'neuron_alignment_values',
+  'neuron_alignment_l1',
+  'correlated_neurons_indices',
+  'correlated_neurons_pearson',
+  'correlated_neurons_l1',
+  'correlated_features_indices',
+  'correlated_features_pearson',
+  'correlated_features_l1',
+  'decoder_weights_dist',
+] as const;
+type FeatureDashboardNeuronField = (typeof FEATURE_DASHBOARD_NEURON_FIELDS)[number];
+
+// One feature of a "feature" format source: the Neuron row's dashboard fields and the Activation rows of a
+// SAEDashboard export, without the ids that the path already gives (model, source, index).
+export type FeatureDashboardRecord = {
+  v: number;
+  source: string;
+  index: number;
+  neuron: NeuronDashboard['neuron'];
+  activations: Omit<ActivationPartialWithRelations, 'modelId' | 'layer' | 'index'>[];
 };
 
 // Window tokens are document tokens start .. start + length - 1.
@@ -97,6 +149,16 @@ export class NeuronDashboardError extends Error {}
 
 export function layerFileStem(layer: number) {
   return `neurons/layer_${String(layer).padStart(2, '0')}`;
+}
+
+// Source ids are path segments here, so only the characters source ids use are accepted.
+const SOURCE_ID_PATTERN = /^[a-z0-9][a-z0-9.-]*$/;
+
+export function featureFileStem(source: string) {
+  if (!SOURCE_ID_PATTERN.test(source)) {
+    throw new NeuronDashboardError(`bad source ${source}`);
+  }
+  return `features/${source}`;
 }
 
 // Returns [start, end) of neuron n's gzip member from the 16 bytes at 8n .. 8n+15 of the .idx file.
@@ -232,6 +294,12 @@ export function neuronDashboardExtremes(
   dashboard: NeuronDashboard,
   ids: { modelId: string; layer: string; index: string },
 ): { top: ActivationPartialWithRelations | undefined; bottom: ActivationPartialWithRelations | undefined } {
+  if (!dashboard.record) {
+    // Feature records have no named top and bottom lists: take the rows with the extreme values.
+    const byMax = [...dashboard.activations].sort((a, b) => (b.maxValue ?? 0) - (a.maxValue ?? 0));
+    const lowest = [...dashboard.activations].sort((a, b) => (a.minValue ?? 0) - (b.minValue ?? 0))[0];
+    return { top: byMax[0], bottom: lowest && (lowest.minValue ?? 0) < 0 ? lowest : undefined };
+  }
   const prefix = activationIdPrefix(ids);
   const find = (id: string) => dashboard.activations.find((activation) => activation.id === id);
   return { top: find(`${prefix}-top-0`), bottom: find(`${prefix}-bottom-0`) };
@@ -349,11 +417,59 @@ export async function fetchNeuronDashboardRecord(
   return record;
 }
 
+// Maps a feature record to a dashboard, filling in the ids the record leaves out.
+export function featureRecordToDashboard(
+  record: FeatureDashboardRecord,
+  ids: { modelId: string; layer: string; index: string },
+): NeuronDashboard {
+  if (record.v !== FEATURE_DASHBOARD_FORMAT_VERSION) {
+    throw new NeuronDashboardError(`unsupported feature dashboard format v${record.v}`);
+  }
+  return {
+    neuron: record.neuron,
+    activations: record.activations.map((activation) => ({
+      ...activation,
+      modelId: ids.modelId,
+      layer: ids.layer,
+      index: ids.index,
+    })),
+    record: null,
+    docRefs: {},
+  };
+}
+
+export async function fetchFeatureDashboardRecord(
+  baseUrl: string,
+  source: string,
+  index: number,
+  signal?: AbortSignal,
+): Promise<FeatureDashboardRecord> {
+  if (!Number.isInteger(index) || index < 0) {
+    throw new NeuronDashboardError(`bad feature ${source}/${index}`);
+  }
+  const stem = `${trimSlash(baseUrl)}/${featureFileStem(source)}`;
+  const [start, end] = neuronByteRange(await fetchRange(`${stem}.idx`, 8 * index, 8 * index + 16, signal));
+  const record = await gunzipJson<FeatureDashboardRecord>(await fetchRange(`${stem}.json.gz`, start, end, signal));
+  if (record.source !== source || record.index !== index) {
+    throw new NeuronDashboardError(`asked for ${source}/${index}, got ${record.source}/${record.index}`);
+  }
+  return record;
+}
+
+// A feature's dashboard from its source set's files, in the layout externalDashboardsFormat names.
 export async function fetchNeuronDashboard(
   baseUrl: string,
   ids: { modelId: string; layer: string; index: string },
   signal?: AbortSignal,
+  format?: string | null,
 ): Promise<NeuronDashboard> {
+  if (isFeatureDashboardsFormat(format)) {
+    if (!/^\d+$/.test(ids.index)) {
+      throw new NeuronDashboardError(`bad feature ${ids.layer}/${ids.index}`);
+    }
+    const record = await fetchFeatureDashboardRecord(baseUrl, ids.layer, Number(ids.index), signal);
+    return featureRecordToDashboard(record, ids);
+  }
   if (!/^\d+$/.test(ids.layer) || !/^\d+$/.test(ids.index)) {
     throw new NeuronDashboardError(`bad neuron ${ids.layer}/${ids.index}`);
   }

@@ -72,6 +72,7 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
     defaultGraphModelId: null,
     similarityMatrixEnabled: false,
     externalDashboardsUrl: null,
+    externalDashboardsFormat: null,
   };
 
   const set = await createSourceSetWithSources(sourceSetData, model.layers, request.user);

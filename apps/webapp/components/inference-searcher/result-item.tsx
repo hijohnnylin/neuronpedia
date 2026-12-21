@@ -84,14 +84,15 @@ export default function ResultItem({
   const { getSourceSet } = useGlobalContext();
   const sourceSetName = getSourceSetNameFromSource(result.layer);
   // The result's own source set when the response has one (see activations-list.tsx).
-  const externalDashboardsUrl = (result.neuron?.sourceSet || getSourceSet(result.modelId, sourceSetName))
-    ?.externalDashboardsUrl;
+  const resultSourceSet = result.neuron?.sourceSet || getSourceSet(result.modelId, sourceSetName);
+  const externalDashboardsUrl = resultSourceSet?.externalDashboardsUrl;
   // Loads after the results show, and only while dashboards are shown.
   const externalDashboard = useNeuronDashboard(
     showDashboards ? externalDashboardsUrl : null,
     result.modelId,
     result.layer,
     result.index,
+    resultSourceSet?.externalDashboardsFormat,
   );
   const shownNeuron = useMemo(
     () =>
@@ -104,7 +105,10 @@ export default function ResultItem({
     [externalDashboard, result, sourceSetName],
   );
   const logHistogram = useMemo(
-    () => (externalDashboard.status === 'ready' ? signedLogHistogram(externalDashboard.dashboard.record) : undefined),
+    () =>
+      externalDashboard.status === 'ready' && externalDashboard.dashboard.record
+        ? signedLogHistogram(externalDashboard.dashboard.record)
+        : undefined,
     [externalDashboard],
   );
   const extremes = useMemo(

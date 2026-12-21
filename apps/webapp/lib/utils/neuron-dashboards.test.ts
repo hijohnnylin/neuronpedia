@@ -4,10 +4,17 @@ import fixture from './__fixtures__/neuron-dashboard-qwen3-32b-31-12345.json';
 import {
   applyNeuronDashboard,
   emptyNeuron,
+  FEATURE_DASHBOARD_FORMAT_VERSION,
+  FeatureDashboardRecord,
+  featureFileStem,
+  featureRecordToDashboard,
+  fetchFeatureDashboardRecord,
   fetchNeuronDashboard,
   fetchNeuronDashboardDocText,
   fetchNeuronDashboardDocTokens,
   gunzipJson,
+  hasNeuronFormatDashboards,
+  isFeatureDashboardsFormat,
   layerFileStem,
   NEURON_DASHBOARD_BOTTOM_DATA_SOURCE,
   neuronByteRange,
@@ -197,7 +204,7 @@ describe('fetchNeuronDashboard', () => {
   it('reads one neuron with two Range requests', async () => {
     const ranges = serve(true);
     const dashboard = await fetchNeuronDashboard(base, ids);
-    expect(dashboard.record.neuron).toBe(12345);
+    expect(dashboard.record?.neuron).toBe(12345);
     expect(dashboard.activations[0].tokens?.join('')).toContain('EHEC');
     expect(ranges).toEqual([
       `layer_31.idx bytes=${8 * 12345}-${8 * 12345 + 15}`,
@@ -208,13 +215,13 @@ describe('fetchNeuronDashboard', () => {
   it('still works when the server ignores Range', async () => {
     serve(false);
     const dashboard = await fetchNeuronDashboard(base, ids);
-    expect(dashboard.record.neuron).toBe(12345);
+    expect(dashboard.record?.neuron).toBe(12345);
   });
 
   it('reads the neighbouring member for the neighbouring neuron', async () => {
     serve(true);
     const dashboard = await fetchNeuronDashboard(base, { ...ids, index: '12344' });
-    expect(dashboard.record.neuron).toBe(12344);
+    expect(dashboard.record?.neuron).toBe(12344);
   });
 
   it('refuses a record for a different neuron', async () => {
@@ -313,5 +320,111 @@ describe('document loaders', () => {
   it('refuses a bad document id', async () => {
     serve();
     await expect(fetchNeuronDashboardDocTokens(base, -1)).rejects.toThrow(NeuronDashboardError);
+  });
+});
+
+describe('feature dashboards', () => {
+  const featureBase = 'https://dashboards.test/v2/gemma-2-2b/openaudit-plt-16k';
+  const featureIds = { modelId: 'gemma-2-2b', layer: '12-openaudit-plt-16k', index: '1' };
+  const featureRecord = (index: number): FeatureDashboardRecord => ({
+    v: FEATURE_DASHBOARD_FORMAT_VERSION,
+    source: '12-openaudit-plt-16k',
+    index,
+    neuron: {
+      maxActApprox: 4.5,
+      pos_str: ['a'],
+      pos_values: [0.2],
+      neg_str: ['b'],
+      neg_values: [-0.1],
+      frac_nonzero: 0.01,
+      freq_hist_data_bar_values: [1],
+      freq_hist_data_bar_heights: [3],
+      logits_hist_data_bar_values: [0.1],
+      logits_hist_data_bar_heights: [2],
+    },
+    activations: [
+      { id: `low-${index}`, tokens: ['x', 'y'], values: [0, 1], maxValue: 1, minValue: 0, maxValueTokenIndex: 1 },
+      {
+        id: `top-${index}`,
+        tokens: ['x', 'z'],
+        values: [0, 4.5],
+        maxValue: 4.5,
+        minValue: -0.5,
+        maxValueTokenIndex: 1,
+      },
+    ],
+  });
+  const featureMembers = [0, 1].map((index) => gzipSync(JSON.stringify(featureRecord(index))));
+  const featureFile = Buffer.concat(featureMembers);
+  const featureIdx = uint64Offsets([0, featureMembers[0].length, featureFile.length]);
+
+  function serveFeatures() {
+    const files: Record<string, Uint8Array> = {
+      [`${featureBase}/features/12-openaudit-plt-16k.idx`]: featureIdx,
+      [`${featureBase}/features/12-openaudit-plt-16k.json.gz`]: featureFile,
+    };
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      urls.push(url.split('/').slice(-2).join('/'));
+      const body = files[url];
+      if (!body) {
+        return new Response('not found', { status: 404 });
+      }
+      const range = new Headers(init?.headers).get('Range') ?? '';
+      const [, a, b] = /bytes=(\d+)-(\d+)/.exec(range) ?? [];
+      return new Response(body.slice(Number(a), Number(b) + 1), { status: 206 });
+    });
+    return urls;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads a feature from features/<source> and fills in its ids', async () => {
+    const urls = serveFeatures();
+    const dashboard = await fetchNeuronDashboard(featureBase, featureIds, undefined, 'feature');
+    expect(urls).toEqual(['features/12-openaudit-plt-16k.idx', 'features/12-openaudit-plt-16k.json.gz']);
+    expect(dashboard.record).toBeNull();
+    expect(dashboard.docRefs).toEqual({});
+    expect(dashboard.neuron.maxActApprox).toBe(4.5);
+    expect(dashboard.neuron.logits_hist_data_bar_heights).toEqual([2]);
+    expect(dashboard.activations.map((a) => [a.id, a.modelId, a.layer, a.index])).toEqual([
+      ['low-1', 'gemma-2-2b', '12-openaudit-plt-16k', '1'],
+      ['top-1', 'gemma-2-2b', '12-openaudit-plt-16k', '1'],
+    ]);
+  });
+
+  it('takes the extremes from the values when there are no top and bottom lists', async () => {
+    serveFeatures();
+    const dashboard = await fetchNeuronDashboard(featureBase, featureIds, undefined, 'feature');
+    const { top, bottom } = neuronDashboardExtremes(dashboard, featureIds);
+    expect(top?.id).toBe('top-1');
+    expect(bottom?.id).toBe('top-1');
+  });
+
+  it('refuses a record for another feature or another version', async () => {
+    expect(() => featureRecordToDashboard({ ...featureRecord(1), v: 2 }, featureIds)).toThrow(NeuronDashboardError);
+    serveFeatures();
+    await expect(fetchFeatureDashboardRecord(featureBase, '13-openaudit-plt-16k', 1)).rejects.toThrow(
+      NeuronDashboardError,
+    );
+  });
+
+  it('refuses source ids that are not path segments', () => {
+    expect(featureFileStem('12-openaudit-plt-16k')).toBe('features/12-openaudit-plt-16k');
+    expect(() => featureFileStem('../neurons/layer_01')).toThrow(NeuronDashboardError);
+  });
+
+  it('treats only "feature" as the feature layout', () => {
+    expect(isFeatureDashboardsFormat('feature')).toBe(true);
+    expect(isFeatureDashboardsFormat(null)).toBe(false);
+    expect(hasNeuronFormatDashboards({ externalDashboardsUrl: 'https://x', externalDashboardsFormat: null })).toBe(
+      true,
+    );
+    expect(hasNeuronFormatDashboards({ externalDashboardsUrl: 'https://x', externalDashboardsFormat: 'feature' })).toBe(
+      false,
+    );
+    expect(hasNeuronFormatDashboards({ externalDashboardsUrl: null })).toBe(false);
   });
 });

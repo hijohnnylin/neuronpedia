@@ -17,6 +17,7 @@ import {
   applyNeuronDashboard,
   emptyNeuron,
   fetchNeuronDashboard,
+  isFeatureDashboardsFormat,
   NeuronDashboard,
 } from '@/lib/utils/neuron-dashboards';
 import {
@@ -71,7 +72,12 @@ export default function Browser({
     currentNeuron?.modelId === modelId && currentNeuron?.sourceSetName === sourceSet
       ? currentNeuron.sourceSet
       : undefined;
-  const externalDashboardsUrl = (shownSourceSet || getSourceSet(modelId, sourceSet))?.externalDashboardsUrl;
+  const shownSet = shownSourceSet || getSourceSet(modelId, sourceSet);
+  const externalDashboardsUrl = shownSet?.externalDashboardsUrl;
+  const externalDashboardsFormat = shownSet?.externalDashboardsFormat;
+  // Neuron-layout files list every neuron by index. Sets with feature files have Neuron rows, so the list
+  // comes from the database as usual and only each row's dashboard is read from the files.
+  const listsFromFiles = Boolean(externalDashboardsUrl) && !isFeatureDashboardsFormat(externalDashboardsFormat);
   const [dashboards, setDashboards] = useState<Record<string, NeuronDashboard>>({});
   const withDashboard = (neuron: NeuronWithPartialRelations) => {
     const dashboard = dashboards[neuronKey(neuron)];
@@ -95,12 +101,24 @@ export default function Browser({
       emptyNeuron(modelId, layer, String(offset + i), sourceSet),
     );
     page.forEach((neuron) => {
-      fetchNeuronDashboard(url, neuron)
+      fetchNeuronDashboard(url, neuron, undefined, externalDashboardsFormat)
         .then((dashboard) => setDashboards((prev) => ({ ...prev, [neuronKey(neuron)]: dashboard })))
         .catch((error) => console.error(`error loading neuron dashboard ${neuronKey(neuron)}:`, error));
     });
     setLoadedNeurons((prevItems) => (offset === 0 ? page : [...prevItems, ...page]));
     setHasMore(end < total);
+  };
+
+  // Dashboards from feature files for neurons listed from the database.
+  const loadFileDashboards = (neurons: NeuronWithPartialRelations[]) => {
+    if (!externalDashboardsUrl || listsFromFiles) {
+      return;
+    }
+    neurons.forEach((neuron) => {
+      fetchNeuronDashboard(externalDashboardsUrl, neuron, undefined, externalDashboardsFormat)
+        .then((dashboard) => setDashboards((prev) => ({ ...prev, [neuronKey(neuron)]: dashboard })))
+        .catch((error) => console.error(`error loading feature dashboard ${neuronKey(neuron)}:`, error));
+    });
   };
 
   if (index !== undefined) {
@@ -172,7 +190,7 @@ export default function Browser({
   // TODO: fix this mess (3x duplicated code)
 
   const fetchMoreData = () => {
-    if (externalDashboardsUrl) {
+    if (listsFromFiles && externalDashboardsUrl) {
       loadExternalNeurons(externalDashboardsUrl, loadedNeurons.length);
       return;
     }
@@ -199,6 +217,7 @@ export default function Browser({
           return -1;
         });
         setLoadedNeurons((prevItems) => [...prevItems, ...responseJson]);
+        loadFileDashboards(responseJson);
         if (responseJson.length > 0) {
           setHasMore(true);
         } else {
@@ -212,7 +231,7 @@ export default function Browser({
 
   useEffect(() => {
     // The [modelId, layer] effect below also runs on mount and loads file-backed neurons.
-    if (externalDashboardsUrl) {
+    if (listsFromFiles && externalDashboardsUrl) {
       return;
     }
     fetch(`/api/features-offset`, {
@@ -239,6 +258,7 @@ export default function Browser({
           return -1;
         });
         setLoadedNeurons(responseJson);
+        loadFileDashboards(responseJson);
         if (responseJson.length > 0) {
           setHasMore(true);
         } else {
@@ -256,7 +276,7 @@ export default function Browser({
       setLoadedNeurons([]);
     }
     setHasMore(true);
-    if (externalDashboardsUrl) {
+    if (listsFromFiles && externalDashboardsUrl) {
       loadExternalNeurons(externalDashboardsUrl, 0);
       return;
     }
@@ -283,6 +303,7 @@ export default function Browser({
           return -1;
         });
         setLoadedNeurons(responseJson);
+        loadFileDashboards(responseJson);
         if (responseJson.length > 0) {
           setHasMore(true);
         } else {

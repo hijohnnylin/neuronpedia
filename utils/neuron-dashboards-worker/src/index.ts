@@ -1,4 +1,4 @@
-// Serves neuron dashboard files from the R2 bucket to browsers, at
+// Serves neuron and feature dashboard files from the R2 bucket to browsers, at
 // https://dashboards.neuronpedia.org/v2/<model>/... (R2 key: neuron-dashboards/v2/<model>/...).
 
 const KEY_PREFIX = 'neuron-dashboards/';
@@ -6,6 +6,9 @@ const KEY_PREFIX = 'neuron-dashboards/';
 // Only files the webapp reads. raw/, docs.parquet and percentile tables stay private.
 const PUBLIC_PATH =
   /^v\d+\/(corpus\/(docs\.txt|docs_offsets\.npy)|[a-z0-9][a-z0-9.-]*\/(meta\.json|corpus\/(vocab\.json|tokens\.npy|offsets\.npy)|neurons\/layer_\d{2,3}\.(idx|json\.gz)))$/;
+
+// Feature dashboards of a source set (externalDashboardsFormat "feature"): v2/<model>/<source set>/features/<source>.
+const FEATURE_PATH = /^v\d+\/[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9.-]*\/features\/[a-z0-9][a-z0-9.-]*\.(idx|json\.gz)$/;
 
 // Large files are served only in small ranges: a shard (~800 MB) one neuron (~32 KB) at a time, and the
 // corpus files one document (a few KB) at a time.
@@ -60,7 +63,7 @@ export function parseRange(header: string | null): ByteRange | null | 'invalid' 
 }
 
 export function isPublicPath(path: string) {
-  return PUBLIC_PATH.test(path);
+  return PUBLIC_PATH.test(path) || FEATURE_PATH.test(path);
 }
 
 async function fetchFromBucket(env: Env, path: string, range: ByteRange | null) {

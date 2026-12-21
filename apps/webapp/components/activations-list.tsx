@@ -3,6 +3,7 @@
 import ActivationSingleForm from '@/components/activation-single-form';
 import { ACTIVATION_DISPLAY_DEFAULT_CONTEXT_TOKENS } from '@/lib/utils/activations';
 import { CIRCUIT_SPARSITY_MODELS } from '@/lib/utils/circuit-sparsity';
+import { hasNeuronFormatDashboards } from '@/lib/utils/neuron-dashboards';
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { HelpCircle } from 'lucide-react';
@@ -58,7 +59,7 @@ export default function ActivationsList({
   const [showLineBreaks, setShowLineBreaks] = useState(defaultShowLineBreaks);
   // Positive and negative columns side by side: circuit-sparsity models, and dashboards read from files.
   const isTwoColumnLayout =
-    CIRCUIT_SPARSITY_MODELS.includes(feature?.modelId || '') || Boolean(featureSourceSet?.externalDashboardsUrl);
+    CIRCUIT_SPARSITY_MODELS.includes(feature?.modelId || '') || hasNeuronFormatDashboards(featureSourceSet);
   const [dfaSplit, setDfaSplit] = useState(true);
   // used to determine colors
   const [overallMaxValue, setOverallMaxValue] = useState<number>(-100);

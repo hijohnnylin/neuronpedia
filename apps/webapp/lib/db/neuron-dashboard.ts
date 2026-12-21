@@ -7,7 +7,12 @@ import { prisma } from '@/lib/db';
 import { neuronExistsAndUserHasAccess } from '@/lib/db/neuron';
 import { userCanAccessModelAndSourceSet } from '@/lib/db/userCanAccess';
 import { PUBLIC_ACTIVATIONS_USER_IDS } from '@/lib/env';
-import { fetchNeuronDashboard, NeuronDashboard, NeuronDashboardError } from '@/lib/utils/neuron-dashboards';
+import {
+  fetchNeuronDashboard,
+  hasNeuronFormatDashboards,
+  NeuronDashboard,
+  NeuronDashboardError,
+} from '@/lib/utils/neuron-dashboards';
 import { getSourceSetNameFromSource, NEURONS_SOURCESET } from '@/lib/utils/source';
 import { AuthenticatedUser } from '@/lib/with-user';
 import { ActivationPartialWithRelations } from '@/prisma/generated/zod';
@@ -19,13 +24,18 @@ type FeatureIds = { modelId: string; layer: string; index: string };
 export async function getExternalNeuronDashboard(ids: FeatureIds): Promise<NeuronDashboard | null> {
   const sourceSet = await prisma.sourceSet.findUnique({
     where: { modelId_name: { modelId: ids.modelId, name: getSourceSetNameFromSource(ids.layer) } },
-    select: { externalDashboardsUrl: true },
+    select: { externalDashboardsUrl: true, externalDashboardsFormat: true },
   });
   if (!sourceSet?.externalDashboardsUrl) {
     return null;
   }
   try {
-    return await fetchNeuronDashboard(sourceSet.externalDashboardsUrl, ids);
+    return await fetchNeuronDashboard(
+      sourceSet.externalDashboardsUrl,
+      ids,
+      undefined,
+      sourceSet.externalDashboardsFormat,
+    );
   } catch (error) {
     if (error instanceof NeuronDashboardError) {
       throw notFound(`No dashboard for ${ids.modelId}/${ids.layer}/${ids.index}.`);
@@ -35,16 +45,16 @@ export async function getExternalNeuronDashboard(ids: FeatureIds): Promise<Neuro
 }
 
 // Search-all ranks neurons by percentile only where the inference pod has a percentile table. Tables
-// are built from the dashboard files, so only neuron source sets with external dashboards have one.
+// are built from the neuron dashboard files, so only neuron source sets with those files have one.
 export async function sourceSetRanksByPercentile(modelId: string, sourceSetName: string): Promise<boolean> {
   if (sourceSetName !== NEURONS_SOURCESET) {
     return false;
   }
   const sourceSet = await prisma.sourceSet.findUnique({
     where: { modelId_name: { modelId, name: sourceSetName } },
-    select: { externalDashboardsUrl: true },
+    select: { externalDashboardsUrl: true, externalDashboardsFormat: true },
   });
-  return Boolean(sourceSet?.externalDashboardsUrl);
+  return hasNeuronFormatDashboards(sourceSet);
 }
 
 function toActivationRow(activation: ActivationPartialWithRelations, ids: FeatureIds): Activation {
@@ -84,6 +94,10 @@ export const NEAR_ZERO_FRACTION = 0.01;
 // bands nearest zero do. Rows whose every value is below NEAR_ZERO_FRACTION of the largest |act| get
 // maxValue 0 and zero values. Use this only for scoring: it changes the stored values.
 export function markNearZeroAsNonActivating(activations: Activation[], dashboard: NeuronDashboard): Activation[] {
+  // Feature records carry the exported rows as they are, non-activating examples included.
+  if (!dashboard.record) {
+    return activations;
+  }
   const { max, min } = dashboard.record.stats;
   const limit = NEAR_ZERO_FRACTION * Math.max(Math.abs(max), Math.abs(min));
   return activations.map((a) =>

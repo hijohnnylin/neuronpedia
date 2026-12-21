@@ -77,7 +77,12 @@ export default async function Image({ params }: { params: { modelId: string; lay
     ) {
       notFound();
     }
-    const dashboard = await fetchNeuronDashboard(sourceSet.externalDashboardsUrl, params).catch(() => null);
+    const dashboard = await fetchNeuronDashboard(
+      sourceSet.externalDashboardsUrl,
+      params,
+      undefined,
+      sourceSet.externalDashboardsFormat,
+    ).catch(() => null);
     if (!dashboard) {
       notFound();
     }

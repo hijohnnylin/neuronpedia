@@ -13,8 +13,9 @@ export default function useNeuronDashboard(
   modelId: string | undefined,
   layer: string | undefined,
   index: string | undefined,
+  format?: string | null,
 ): NeuronDashboardState {
-  const key = baseUrl && modelId && layer && index ? `${baseUrl}|${modelId}|${layer}|${index}` : null;
+  const key = baseUrl && modelId && layer && index ? `${baseUrl}|${format ?? ''}|${modelId}|${layer}|${index}` : null;
   const [result, setResult] = useState<{ key: string; state: NeuronDashboardState } | null>(null);
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export default function useNeuronDashboard(
       return undefined;
     }
     const controller = new AbortController();
-    fetchNeuronDashboard(baseUrl, { modelId, layer, index }, controller.signal)
+    fetchNeuronDashboard(baseUrl, { modelId, layer, index }, controller.signal, format)
       .then((dashboard) => setResult({ key, state: { status: 'ready', dashboard } }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -31,7 +32,7 @@ export default function useNeuronDashboard(
         }
       });
     return () => controller.abort();
-  }, [key, baseUrl, modelId, layer, index]);
+  }, [key, baseUrl, modelId, layer, index, format]);
 
   if (!key) {
     return { status: 'none' };

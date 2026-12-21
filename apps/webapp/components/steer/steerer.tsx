@@ -11,7 +11,7 @@ import { NPLogprob, NPSteerMethod } from '@/lib/api/inference-types';
 import { useIsMount } from '@/lib/hooks/use-is-mount';
 import { steerStrengthForResult } from '@/lib/utils/explanation-result';
 import { SearchExplanationsType } from '@/lib/utils/general';
-import { emptyNeuron, fetchNeuronDashboardRecord } from '@/lib/utils/neuron-dashboards';
+import { emptyNeuron, fetchNeuronDashboardRecord, hasNeuronFormatDashboards } from '@/lib/utils/neuron-dashboards';
 import {
   getFirstSourceSetForModel,
   getLayerNumFromSource,
@@ -91,8 +91,9 @@ export default function Steerer({
     if (result.pole !== 'NEGATIVE' || !isNeuronLayerSource(layer)) {
       return undefined;
     }
-    const baseUrl = getSourceSet(featureModelId, NEURONS_SOURCESET)?.externalDashboardsUrl;
-    if (!baseUrl) {
+    const neuronSet = getSourceSet(featureModelId, NEURONS_SOURCESET);
+    const baseUrl = neuronSet?.externalDashboardsUrl;
+    if (!neuronSet || !baseUrl || !hasNeuronFormatDashboards(neuronSet)) {
       return undefined;
     }
     try {
