@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db';
 import { getGlobalModels } from '@/lib/db/model';
-import { Explanation, Prisma } from '@prisma/client';
+import { Explanation, Prisma, Visibility } from '@prisma/client';
 import { ExplanationPartial, ExplanationPartialWithRelations, NeuronWithPartialRelations } from 'prisma/generated/zod';
 import { PUBLIC_ACTIVATIONS_USER_IDS } from '../env';
 import { getSourceSetNameFromSource, isSourceSetInRelease } from '../utils/source';
@@ -130,12 +130,24 @@ export const searchExplanationsReleaseVec = async (
   // source of a source set in the release (the neurons release holds every model's neurons set, see
   // isSourceSetInRelease), with dashboards, on a model, set and source the user can access. A public
   // release can hold a private model's set, so the release's own visibility is not enough.
+  // The catalog holds unlisted models, sets and sources for everyone (they open by link), so a public
+  // release -- the neurons release holds every model's neurons set -- leaves them out. An unlisted
+  // release searches its own.
+  const release = await prisma.sourceRelease.findUnique({ where: { name: releaseName }, select: { visibility: true } });
+  const keep = (visibility: Visibility | null | undefined) =>
+    release?.visibility === Visibility.UNLISTED || visibility !== Visibility.UNLISTED;
   const accessibleModels = await getGlobalModels(user);
-  const sources = accessibleModels.flatMap((model) =>
-    model.sourceSets
-      .filter((sourceSet) => isSourceSetInRelease(sourceSet, releaseName))
-      .flatMap((sourceSet) => sourceSet.sources.map((source) => Prisma.sql`(${model.id}, ${source.id})`)),
-  );
+  const sources = accessibleModels
+    .filter((model) => keep(model.visibility))
+    .flatMap((model) =>
+      model.sourceSets
+        .filter((sourceSet) => keep(sourceSet.visibility) && isSourceSetInRelease(sourceSet, releaseName))
+        .flatMap((sourceSet) =>
+          sourceSet.sources
+            .filter((source) => keep(source.visibility))
+            .map((source) => Prisma.sql`(${model.id}, ${source.id})`),
+        ),
+    );
   if (sources.length === 0) {
     return [];
   }

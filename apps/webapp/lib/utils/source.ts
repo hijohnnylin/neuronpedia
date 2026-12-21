@@ -65,6 +65,15 @@ export function sourceSetIgnoresDensity(sourceSetName: string) {
   return sourceSetName === NEURONS_SOURCESET || sourceSetName.startsWith(ICALENS_SOURCESET_PREFIX);
 }
 
+// What a selector lists: public source sets and sources, and on an unlisted model (opened by its
+// link) that model's own unlisted ones too. A public model's unlisted sets stay out.
+export function isListedForModel(
+  visibility: string | null | undefined,
+  modelVisibility: string | null | undefined,
+): boolean {
+  return visibility === 'PUBLIC' || (visibility === 'UNLISTED' && modelVisibility === 'UNLISTED');
+}
+
 // For release filters. The neurons release holds every neurons source set, even one with no releaseName.
 export function isSourceSetInRelease(
   sourceSet: { name?: string | null; releaseName?: string | null } | undefined,
@@ -188,10 +197,9 @@ export function getDefaultSourceSetAndSourceForRelease(release: SourceReleaseWit
       defaultSource = defaultSourceSet?.sources?.find(
         (s) => s.id === release.defaultSourceId,
       ) as SourceWithPartialRelations;
-    } else {
-      defaultSource = getFirstLayerForSourceSet(
-        defaultSourceSet as SourceSetWithPartialRelations,
-      ) as SourceWithPartialRelations;
+    } else if (defaultSourceSet) {
+      // No default set when the user can see none of the release's sets.
+      defaultSource = getFirstLayerForSourceSet(defaultSourceSet) as SourceWithPartialRelations;
     }
   } else {
     const firstSourceSetInferenceEnabled = getFirstSourceSetForRelease(release, undefined, true);

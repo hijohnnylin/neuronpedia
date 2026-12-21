@@ -11,18 +11,33 @@ import {
   userCanAccessModelAndSourceSet,
 } from './userCanAccess';
 
-export const getSourceRelease = async (name: string, user: AuthenticatedUser | null = null) =>
-  prisma.sourceRelease.findUnique({
+// An unlisted release is opened by its link, so its own unlisted source sets and sources open with it,
+// for anyone. A public release lists only what is public (or the user's own), so an unlisted set in it
+// stays out of its page. Private ones are never opened for anyone else.
+export const getSourceRelease = async (name: string, user: AuthenticatedUser | null = null) => {
+  const found = await prisma.sourceRelease.findUnique({
+    where: {
+      name,
+      ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE),
+    },
+    select: { visibility: true },
+  });
+  if (!found) {
+    return null;
+  }
+  const unlistedFor =
+    found.visibility === Visibility.UNLISTED ? AllowUnlistedFor.EVERYONE : AllowUnlistedFor.CREATOR_AND_ALLOWED_USERS;
+  return prisma.sourceRelease.findUnique({
     where: {
       name,
       ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE),
     },
     include: {
       sourceSets: {
-        where: userCanAccessClause(user, AllowUnlistedFor.CREATOR_AND_ALLOWED_USERS),
+        where: userCanAccessClause(user, unlistedFor),
         include: {
           sources: {
-            where: userCanAccessClause(user, AllowUnlistedFor.CREATOR_AND_ALLOWED_USERS),
+            where: userCanAccessClause(user, unlistedFor),
             orderBy: {
               id: 'asc',
             },
@@ -34,6 +49,7 @@ export const getSourceRelease = async (name: string, user: AuthenticatedUser | n
       },
     },
   });
+};
 
 export const getSourceSet = async (modelId: string, sourceSetName: string, user: AuthenticatedUser | null = null) => {
   const query = {

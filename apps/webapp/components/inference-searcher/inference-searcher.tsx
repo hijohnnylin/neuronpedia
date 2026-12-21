@@ -52,6 +52,8 @@ export default function InferenceSearcher({
   const { exploreState, submitSearchAll, setTokens, tokens, searchSortIndexes, setSearchResults, searchResults } =
     useInferenceActivationAllContext();
   const { getSourcesForSourceSet, getDefaultModel, globalModels } = useGlobalContext();
+  // An unlisted model's own page (opened by its link) searches its unlisted sources too.
+  const isUnlistedModel = (id: string) => globalModels[id]?.visibility === Visibility.UNLISTED;
   const [sortIndexes, setSortIndexes] = useState<number[]>(initialSortIndexes || []);
   const [modelId, setModelId] = useState(initialModelId || DEFAULT_MODELID || getDefaultModel()?.id || DEFAULT_MODELID);
   const [sourceSet, setSourceSet] = useState(initialSourceSet || DEFAULT_SOURCESET);
@@ -85,13 +87,19 @@ export default function InferenceSearcher({
 
   const sourceSetChanged = (newSourceSet: string) => {
     setSourceSet(newSourceSet);
-    setAvailableLayers(getSourcesForSourceSet(modelId, newSourceSet, false, true, false));
+    setAvailableLayers(getSourcesForSourceSet(modelId, newSourceSet, isUnlistedModel(modelId), true, false));
     setSelectedLayers([]);
   };
 
   const modelIdChanged = (newModelId: string) => {
     setModelId(newModelId);
-    const neuronLayers = getSourcesForSourceSet(newModelId, NEURONS_SOURCESET, false, true, false);
+    const neuronLayers = getSourcesForSourceSet(
+      newModelId,
+      NEURONS_SOURCESET,
+      isUnlistedModel(newModelId),
+      true,
+      false,
+    );
     if (keepNeuronsOnModelChange(sourceSet, neuronLayers)) {
       setAvailableLayers(neuronLayers);
       setSelectedLayers([]);
@@ -99,13 +107,15 @@ export default function InferenceSearcher({
     }
     const newSourceSet = getFirstSourceSetForModel(
       globalModels[newModelId],
-      Visibility.PUBLIC,
+      isUnlistedModel(newModelId) ? Visibility.UNLISTED : Visibility.PUBLIC,
       true,
       false,
     ) as SourceSetWithPartialRelations;
     if (newSourceSet) {
       setSourceSet(newSourceSet.name);
-      setAvailableLayers(getSourcesForSourceSet(newModelId, newSourceSet.name, false, true, false));
+      setAvailableLayers(
+        getSourcesForSourceSet(newModelId, newSourceSet.name, isUnlistedModel(newModelId), true, false),
+      );
     } else {
       setSourceSet(DEFAULT_SOURCESET);
       setAvailableLayers([]);
@@ -157,7 +167,7 @@ export default function InferenceSearcher({
   useEffect(() => {
     if (exploreState === InferenceActivationAllState.LOADED && formRef.current) {
       window.history.pushState({}, '', makeUrl(formRef.current.values.searchQuery));
-      setAvailableLayers(getSourcesForSourceSet(modelId, sourceSet, false, true, false));
+      setAvailableLayers(getSourcesForSourceSet(modelId, sourceSet, isUnlistedModel(modelId), true, false));
     } else {
       // remove query params
       window.history.pushState({}, '', document.location.toString().split(/[?#]/)[0]);
@@ -169,7 +179,7 @@ export default function InferenceSearcher({
 
   // load initial
   useEffect(() => {
-    setAvailableLayers(getSourcesForSourceSet(modelId, sourceSet, false, true, false));
+    setAvailableLayers(getSourcesForSourceSet(modelId, sourceSet, isUnlistedModel(modelId), true, false));
   }, []);
 
   return (

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // vi.mock is hoisted above the imports, so its factory can only close over values created by vi.hoisted.
-const { getGlobalModels, queryRaw } = vi.hoisted(() => ({
+const { getGlobalModels, queryRaw, releaseFindUnique } = vi.hoisted(() => ({
   getGlobalModels: vi.fn(),
   queryRaw: vi.fn(),
+  releaseFindUnique: vi.fn(),
 }));
 
 vi.mock('./model', () => ({ getGlobalModels }));
@@ -14,6 +15,7 @@ vi.mock('./userCanAccess', () => ({
 }));
 vi.mock('@/lib/db', () => ({
   prisma: {
+    sourceRelease: { findUnique: releaseFindUnique },
     $transaction: async (fn: (tx: unknown) => unknown) => fn({ $executeRaw: vi.fn(), $queryRaw: queryRaw }),
   },
 }));
@@ -37,6 +39,7 @@ function searchedSources(): string[] {
 describe('searchExplanationsReleaseVec', () => {
   beforeEach(() => {
     queryRaw.mockReset().mockResolvedValue([]);
+    releaseFindUnique.mockReset().mockResolvedValue({ visibility: 'PUBLIC' });
     // What the user can see: inkling's private sets are already left out by getGlobalModels for
     // someone who cannot access them, so here they stand for a user who can.
     getGlobalModels.mockReset().mockResolvedValue([
@@ -76,5 +79,55 @@ describe('searchExplanationsReleaseVec', () => {
     getGlobalModels.mockResolvedValue([]);
     expect(await searchExplanationsReleaseVec('looped-transformers', '[0]', 0)).toEqual([]);
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  describe('an unlisted model (the catalog holds it for everyone, signed out too)', () => {
+    beforeEach(() => {
+      getGlobalModels.mockResolvedValue([
+        {
+          id: 'gpt2-small',
+          visibility: 'PUBLIC',
+          sourceSets: [{ name: 'neurons', visibility: 'PUBLIC', sources: [{ id: '0', visibility: 'PUBLIC' }] }],
+        },
+        {
+          id: 'inkling-2-mini',
+          visibility: 'UNLISTED',
+          sourceSets: [
+            {
+              name: 'neurons',
+              visibility: 'UNLISTED',
+              releaseName: 'looped-transformers',
+              sources: [{ id: '36', visibility: 'UNLISTED' }],
+            },
+          ],
+        },
+        {
+          id: 'public-model',
+          visibility: 'PUBLIC',
+          sourceSets: [
+            {
+              name: 'neurons',
+              visibility: 'PUBLIC',
+              sources: [
+                { id: '1', visibility: 'PUBLIC' },
+                { id: '2', visibility: 'UNLISTED' },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('stays out of a public release such as neurons, down to an unlisted source', async () => {
+      releaseFindUnique.mockResolvedValue({ visibility: 'PUBLIC' });
+      await searchExplanationsReleaseVec('neurons', '[0]', 0);
+      expect(searchedSources()).toEqual(['gpt2-small/0', 'public-model/1']);
+    });
+
+    it('is searched in its own unlisted release', async () => {
+      releaseFindUnique.mockResolvedValue({ visibility: 'UNLISTED' });
+      await searchExplanationsReleaseVec('looped-transformers', '[0]', 0);
+      expect(searchedSources()).toEqual(['inkling-2-mini/36']);
+    });
   });
 });
