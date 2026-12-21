@@ -49,7 +49,7 @@ export default function NavBar({ session }: { session: Session | null }) {
           rel="noreferrer"
         />
         <div className="relative flex h-12 items-center justify-between sm:mx-auto sm:h-12">
-          <div className="flex flex-row gap-8 sm:mt-0">
+          <div className="flex shrink-0 flex-row gap-8 sm:mt-0">
             <Link href="/#" className="flex items-center justify-center text-base sm:text-[16px]">
               {!SITE_NAME_VERCEL_DEPLOY && (
                 <div className="mr-1.5 h-6 w-6 sm:h-5 sm:w-5">
@@ -118,8 +118,11 @@ export default function NavBar({ session }: { session: Session | null }) {
             </Link>
           </div>
 
-          <div className="flex-inline flex items-center">
-            <div className="hidden select-none items-center justify-end gap-0 gap-x-0.5 font-light text-slate-500 sm:flex">
+          <div className="flex-inline flex min-w-0 items-center">
+            {/* Scrolls sideways rather than pushing the last buttons off screen when even the compact sizes
+                below full size do not fit (tablet portrait). The vertical padding keeps the badges, which sit
+                above each button, inside the scroll box so they are not clipped. */}
+            <div className="hidden min-w-0 select-none items-center justify-start gap-x-0 overflow-x-auto py-1.5 font-light text-slate-500 [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden">
               <NavBarButtons />
             </div>
 
@@ -129,12 +132,14 @@ export default function NavBar({ session }: { session: Session | null }) {
               <>
                 <button
                   type="button"
-                  className="flex h-9 w-full items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm transition-all duration-75 hover:bg-slate-50 focus:outline-none sm:ml-2.5 sm:h-8"
+                  className="flex h-9 w-full shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm transition-all duration-75 hover:bg-slate-50 focus:outline-none sm:ml-1.5 sm:h-7 sm:w-auto sm:px-2 nav-full:ml-1.5 nav-full:h-8 nav-full:px-3"
                   onClick={() => {
                     setSignInModalOpen(true);
                   }}
                 >
-                  <p className="w-full whitespace-nowrap text-center text-xs font-normal text-slate-600">Sign In</p>
+                  <p className="w-full whitespace-nowrap text-center text-xs font-normal text-slate-600 sm:text-[10px] lg:text-[11px] nav-full:text-xs">
+                    Sign In
+                  </p>
                 </button>
                 <UserDropdown session={session} />
               </>

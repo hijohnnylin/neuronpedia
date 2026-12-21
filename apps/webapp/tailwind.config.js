@@ -151,5 +151,10 @@ module.exports = {
         addVariant(`max-${name}`, [`@media not all and (min-width: ${minWidth}) { & }`, '&:where(.force-mobile *)']);
       });
     }),
+    // Where the navbar's buttons fit at full size (a 1366px laptop). Below it they step down through
+    // the screen variants above. Declared after them so it wins over `xl:` in the stylesheet.
+    plugin(({ addVariant }) => {
+      addVariant('nav-full', '@media (min-width: 1366px) { &:where(:not(.force-mobile *)) }');
+    }),
   ],
 };
