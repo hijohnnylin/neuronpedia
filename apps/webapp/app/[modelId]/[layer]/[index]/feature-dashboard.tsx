@@ -15,6 +15,7 @@ import { useGlobalContext } from '@/components/provider/global-provider';
 import { BreadcrumbLink, BreadcrumbPage } from '@/components/shadcn/breadcrumbs';
 import { groupTokenLists, hrefWithTokenList, LOGITS_KEY, tokenListKeyFromParam } from '@/components/token-list-columns';
 import VectorItem from '@/components/vector-item';
+import { useMoeNeuronInfo } from '@/lib/hooks/use-moe-neuron-info';
 import useNeuronDashboard from '@/lib/hooks/use-neuron-dashboard';
 import { NeuronDashboardDocs, NeuronDashboardDocsContext } from '@/lib/hooks/use-neuron-dashboard-doc';
 import { CIRCUIT_SPARSITY_MODELS } from '@/lib/utils/circuit-sparsity';
@@ -91,6 +92,12 @@ export default function FeatureDashboard({
     currentNeuron?.modelId,
     currentNeuron?.layer,
     currentNeuron?.index,
+  );
+  // Expert and loop position, for models whose dashboard export describes them in its meta.json.
+  const moeInfo = useMoeNeuronInfo(isNeuronLayer ? externalDashboardsUrl : null, currentNeuron?.layer);
+  const neuronMoe = useMemo(
+    () => (moeInfo.experts || moeInfo.loop ? { experts: moeInfo.experts, loop: moeInfo.loop } : undefined),
+    [moeInfo.experts, moeInfo.loop],
   );
   const dashboardDocs = useMemo<NeuronDashboardDocs | null>(
     () =>
@@ -279,6 +286,7 @@ export default function FeatureDashboard({
                 filterToFeaturedReleases={false}
                 getHref={compare?.hrefFor}
                 nextPrevBelowIndex={!!compare}
+                neuronMoe={neuronMoe}
                 trailing={
                   !compare &&
                   currentNeuron && (
@@ -371,6 +379,8 @@ export default function FeatureDashboard({
           {CIRCUIT_SPARSITY_MODELS.includes(currentNeuron?.modelId || '') && currentNeuron?.layer.includes('mlp') && (
             <ConnectedNeuronsPane currentNeuron={currentNeuron} />
           )}
+
+          {/* === MIXTURE OF EXPERTS */}
 
           {/* === EXPLANATIONS */}
           <ExplanationsPane

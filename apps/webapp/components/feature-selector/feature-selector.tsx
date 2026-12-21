@@ -2,8 +2,16 @@
 
 import { DEFAULT_MODELID, DEFAULT_SOURCESET } from '@/lib/env';
 import { FeatureHrefBuilder } from '@/lib/utils/feature-compare';
+import { expertUnitOf, LoopPosition, loopPositionLabel, MoeExperts } from '@/lib/utils/moe-neurons';
 import { getFeaturePath } from '@/lib/utils/neuron-identifier';
-import { getDefaultSourceForModel, getDefaultSourceSetForModel, isNeuronLayerSource } from '@/lib/utils/source';
+import {
+  getDefaultSourceForModel,
+  getDefaultSourceSetForModel,
+  getLayerNumAsStringFromSource,
+  getLayerNumFromSource,
+  getSourceSetNameFromSource,
+  isNeuronLayerSource,
+} from '@/lib/utils/source';
 import { useRouter } from '@bprogress/next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDownIcon, ChevronLeft, ChevronRight, Search } from 'lucide-react';
@@ -123,19 +131,24 @@ function StepLink({
   title,
   children,
   heightClassName = 'h-3 max-h-3 min-h-3',
+  segmented = false,
 }: {
   href: string;
   disabled: boolean;
   title: string;
   children: React.ReactNode;
   heightClassName?: string;
+  // one part of a joined button row, which supplies the rounding and dividers
+  segmented?: boolean;
 }) {
   return (
     <LinkOrDisabled
       href={href}
       disabled={disabled}
       title={title}
-      className={`flex ${heightClassName} flex-1 select-none flex-row items-center justify-center gap-x-0.5 whitespace-pre rounded-sm bg-slate-200 font-mono text-[8px] font-medium uppercase leading-none text-slate-500 hover:bg-sky-700 hover:text-white ${
+      className={`flex ${heightClassName} flex-1 select-none flex-row items-center justify-center gap-x-0.5 whitespace-pre ${
+        segmented ? 'px-1.5' : 'rounded-sm'
+      } bg-slate-200 font-mono text-[8px] font-medium uppercase leading-none text-slate-500 hover:bg-sky-700 hover:text-white ${
         disabled ? 'pointer-events-none opacity-40' : ''
       }`}
     >
@@ -174,6 +187,7 @@ export default function FeatureSelector({
   getHref,
   trailing,
   nextPrevBelowIndex = false,
+  neuronMoe,
 }: {
   defaultModelId?: string;
   defaultSourceSet?: string;
@@ -216,8 +230,11 @@ export default function FeatureSelector({
   trailing?: React.ReactNode;
   // With showNextPrev, show Prev/Next as small links under the index box, not as buttons on the left.
   nextPrevBelowIndex?: boolean;
+  // On a neuron page of a mixture-of-experts or looped model: the layer's experts, to name the expert and
+  // unit of an index, and the layer's place in the loop for "← loop →" steps.
+  neuronMoe?: { experts: MoeExperts | null; loop: LoopPosition | null };
 }) {
-  const { getFirstSourceForSourceSet, globalModels, getDefaultModel } = useGlobalContext();
+  const { getFirstSourceForSourceSet, getSourcesForSourceSet, globalModels, getDefaultModel } = useGlobalContext();
   const [modelId, setModelId] = useState(defaultModelId || getDefaultModel()?.id || DEFAULT_MODELID);
   const [sourceSet, setSourceSet] = useState(defaultSourceSet || DEFAULT_SOURCESET);
   const [source, setSource] = useState(defaultSource);
@@ -230,20 +247,103 @@ export default function FeatureSelector({
 
   const indexInputRef = useRef<HTMLInputElement>(null);
 
-  // On a neuron page, layer step links sit under the layer box, for the page's own neuron.
+  // On a feature page (neuron or SAE), layer step links go to the page's index in the neighbouring layers.
   const pageModelId = defaultModelId || modelId;
   const pageModel = globalModels[pageModelId];
   const pageIndex = parseInt(defaultIndex, 10);
-  const pageLayer =
-    showNextPrev && headLayer === undefined && defaultSource && isNeuronLayerSource(defaultSource) && pageIndex >= 0
-      ? parseInt(defaultSource, 10)
-      : undefined;
+  const pageSource = defaultSource ?? '';
+  const isFeaturePage = Boolean(showNextPrev && headLayer === undefined && pageSource && pageIndex >= 0);
+  const pageLayer = isFeaturePage && isNeuronLayerSource(pageSource) ? parseInt(pageSource, 10) : undefined;
   const isNeuronPage = pageLayer !== undefined;
-  const hasPrevLayer = isNeuronPage && pageLayer > 0;
-  const hasNextLayer = isNeuronPage && (!pageModel?.layers || pageLayer + 1 < pageModel.layers);
+  // Neuron layers are numbered; an SAE steps to the nearest layer of its source set that has a source.
+  const saeSetSources =
+    isFeaturePage && !isNeuronPage
+      ? [...getSourcesForSourceSet(pageModelId, getSourceSetNameFromSource(pageSource), true)].sort(
+          (a, b) => getLayerNumFromSource(a) - getLayerNumFromSource(b),
+        )
+      : [];
+  const saePos = saeSetSources.indexOf(pageSource);
+  let prevLayerSource: string | null = null;
+  let nextLayerSource: string | null = null;
+  if (isNeuronPage) {
+    prevLayerSource = pageLayer > 0 ? String(pageLayer - 1) : null;
+    nextLayerSource = !pageModel?.layers || pageLayer + 1 < pageModel.layers ? String(pageLayer + 1) : null;
+  } else if (saePos !== -1) {
+    prevLayerSource = saeSetSources[saePos - 1] ?? null;
+    nextLayerSource = saeSetSources[saePos + 1] ?? null;
+  }
   // neuronsPerLayer counts MLP neurons, so it only bounds neuron pages
   const hasNextIndex = !pageModel?.neuronsPerLayer || pageIndex + 1 < pageModel.neuronsPerLayer;
-  const indexStepLinks = showNextPrev && nextPrevBelowIndex;
+  // Feature pages use the steps-right-of-Go layout in compare columns too; other pages keep Prev/Next under the index.
+  const indexStepLinks = showNextPrev && nextPrevBelowIndex && !isFeaturePage;
+  const loop = isNeuronPage ? neuronMoe?.loop : null;
+  // Prev/Next sit right of Go, with the layer steps under them.
+  const stepsRightOfGo = showNextPrev && !indexStepLinks;
+  // On a feature page Prev/Next and the layer steps are half the Go button's height each, so the two rows match it.
+  const prevNextHeight = isFeaturePage ? 'h-[19px] max-h-[19px] min-h-[19px]' : 'h-10 max-h-[40px] min-h-[40px]';
+  // For mixture-of-experts neurons the index box names the expert and unit of the typed index.
+  const typedIndex = index !== undefined && /^\d+$/.test(index) ? Number(index) : null;
+  const typedExpertUnit =
+    neuronMoe?.experts && typedIndex !== null && source === defaultSource
+      ? expertUnitOf(typedIndex, neuronMoe.experts)
+      : null;
+  const indexCaption = typedExpertUnit ? `E${typedExpertUnit.expert} · U${typedExpertUnit.unit}` : 'INDEX';
+
+  // Same index in the previous or next layer.
+  const layerStepRow = (heightClassName?: string) =>
+    isFeaturePage && (
+      <div className="mt-0.5 flex flex-row divide-x divide-slate-300 overflow-hidden rounded">
+        <StepLink
+          segmented
+          heightClassName={heightClassName}
+          href={featureHref(pageModelId, prevLayerSource ?? '', pageIndex)}
+          disabled={prevLayerSource === null}
+          title="Previous layer, same index"
+        >
+          <ChevronLeft className="h-2.5 w-2.5" />
+          {prevLayerSource !== null && `Layer ${getLayerNumAsStringFromSource(prevLayerSource)}`}
+        </StepLink>
+        <StepLink
+          segmented
+          heightClassName={heightClassName}
+          href={featureHref(pageModelId, nextLayerSource ?? '', pageIndex)}
+          disabled={nextLayerSource === null}
+          title="Next layer, same index"
+        >
+          {nextLayerSource !== null && `Layer ${getLayerNumAsStringFromSource(nextLayerSource)}`}
+          <ChevronRight className="h-2.5 w-2.5" />
+        </StepLink>
+      </div>
+    );
+  // For looped models, the same index in the same physical layer in the previous or next pass.
+  const loopStepRow = loop && (
+    <div
+      className="mt-0.5 flex flex-row divide-x divide-slate-300 overflow-hidden rounded"
+      title={loopPositionLabel(loop)}
+    >
+      <StepLink
+        segmented
+        href={featureHref(pageModelId, String(loop.prevLayer), pageIndex)}
+        disabled={loop.prevLayer === null}
+        title={`Previous loop pass: physical layer ${loop.physicalLayer}, same index`}
+      >
+        <ChevronLeft className="h-2.5 w-2.5" />
+        {loop.prevLayer !== null && `Layer ${loop.prevLayer}`}
+      </StepLink>
+      <div className="flex h-3 max-h-3 min-h-3 select-none flex-row items-center justify-center whitespace-pre bg-slate-200 px-1 font-mono text-[8px] font-medium uppercase leading-none text-slate-400">
+        {loop.inLoop ? `Loop ${loop.pass + 1}/${loop.numPasses}` : 'No loop'}
+      </div>
+      <StepLink
+        segmented
+        href={featureHref(pageModelId, String(loop.nextLayer), pageIndex)}
+        disabled={loop.nextLayer === null}
+        title={`Next loop pass: physical layer ${loop.physicalLayer}, same index`}
+      >
+        {loop.nextLayer !== null && `Layer ${loop.nextLayer}`}
+        <ChevronRight className="h-2.5 w-2.5" />
+      </StepLink>
+    </div>
+  );
 
   useEffect(() => {
     if (globalModels && !defaultSource) {
@@ -316,36 +416,12 @@ export default function FeatureSelector({
           <ModelSelector modelId={modelId} modelIdChangedCallback={modelIdChanged} filterToRelease={filterToRelease} />
         </div>
       )}
-      <div className="flex items-start justify-center gap-x-1 sm:gap-x-2">
-        {showNextPrev && !nextPrevBelowIndex && (
-          <div className="flex flex-row divide-x divide-slate-300 overflow-hidden rounded bg-slate-200">
-            <LinkOrDisabled
-              disabled={!(parseInt(defaultIndex, 10) > 0)}
-              className={`group hidden h-10 min-h-[40px] select-none flex-col items-center justify-center px-1.5 text-[11px] font-medium uppercase text-slate-500 hover:bg-sky-700 hover:text-white sm:flex ${
-                parseInt(defaultIndex, 10) > 0 ? '' : 'pointer-events-none opacity-50'
-              }`}
-              href={featureHref(modelId, source, parseInt(defaultIndex, 10) - 1)}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <div className="mt-0.5 text-center text-[8px] font-medium uppercase leading-none text-slate-400 group-hover:text-white">
-                Prev
-              </div>
-            </LinkOrDisabled>
-
-            <LinkOrDisabled
-              disabled={isNeuronPage && !hasNextIndex}
-              className={`group hidden h-10 min-h-[40px] select-none flex-col items-center justify-center px-1.5 text-[11px] font-medium uppercase text-slate-500 hover:bg-sky-700 hover:text-white sm:flex ${
-                isNeuronPage && !hasNextIndex ? 'pointer-events-none opacity-50' : ''
-              }`}
-              href={featureHref(modelId, source, parseInt(defaultIndex, 10) + 1)}
-            >
-              <ChevronRight className="h-4 w-4" />
-              <div className="mt-0.5 text-center text-[8px] font-medium uppercase leading-none text-slate-400 group-hover:text-white">
-                Next
-              </div>
-            </LinkOrDisabled>
-          </div>
-        )}
+      <div
+        className={`flex items-start justify-center gap-x-1 sm:gap-x-2 ${
+          // a narrow compare column moves the step column to its own line rather than clipping it
+          stepsRightOfGo && nextPrevBelowIndex ? 'flex-wrap gap-y-1' : ''
+        }`}
+      >
         {showModel && !modelOnSeparateRow && (
           <ModelSelector modelId={modelId} modelIdChangedCallback={modelIdChanged} filterToRelease={filterToRelease} />
         )}
@@ -364,30 +440,16 @@ export default function FeatureSelector({
             headLayers={headLayers}
             selectedHeadLayer={headLayer}
             headLayerChangedCallback={headLayerChanged}
-            compact={isNeuronPage}
+            compact={Boolean(stepsRightOfGo && loop)}
             noOptionsChangedCallback={setHasNoSources}
             includeSteerableNeurons={includeSteerableNeurons}
           />
-          {isNeuronPage && (
-            <div className="mt-0.5 flex flex-row gap-x-0.5">
-              <StepLink
-                href={featureHref(pageModelId, String(pageLayer - 1), pageIndex)}
-                disabled={!hasPrevLayer}
-                title="Previous layer, same index"
-              >
-                <ChevronLeft className="h-2.5 w-2.5" />
-                {hasPrevLayer && `Layer ${pageLayer - 1}`}
-              </StepLink>
-              <StepLink
-                href={featureHref(pageModelId, String(pageLayer + 1), pageIndex)}
-                disabled={!hasNextLayer}
-                title="Next layer, same index"
-              >
-                {hasNextLayer && `Layer ${pageLayer + 1}`}
-                <ChevronRight className="h-2.5 w-2.5" />
-              </StepLink>
-            </div>
-          )}
+          {stepsRightOfGo
+            ? // On a phone Prev/Next are hidden, so the layer steps stay under the layer box. Compare columns
+              // are always laid out as on a phone (force-mobile) but keep the step column, so they skip this.
+              !nextPrevBelowIndex && <div className="flex flex-col sm:hidden">{layerStepRow()}</div>
+            : layerStepRow()}
+          {loopStepRow}
         </div>
 
         {includeHeads && headLayer !== undefined ? (
@@ -450,7 +512,7 @@ export default function FeatureSelector({
                 />
                 {!indexStepLinks && (
                   <div className="mt-0.5 text-center font-mono text-[8px] font-medium leading-none text-slate-400">
-                    INDEX
+                    {indexCaption}
                   </div>
                 )}
               </div>
@@ -515,6 +577,36 @@ export default function FeatureSelector({
               Go
             </button>
           </>
+        )}
+        {stepsRightOfGo && (
+          // Prev/Next by index, and under it the same index in the neighbouring layers and loop passes.
+          <div className={`flex-col ${nextPrevBelowIndex ? 'flex min-w-[96px]' : 'hidden min-w-[124px] sm:flex'}`}>
+            <div className="flex flex-row divide-x divide-slate-300 overflow-hidden rounded bg-slate-200">
+              <LinkOrDisabled
+                disabled={!(pageIndex > 0)}
+                title="Previous index"
+                className={`group flex ${prevNextHeight} flex-1 select-none flex-row items-center justify-center gap-x-0.5 px-1.5 font-mono text-[10px] font-medium text-slate-500 hover:bg-sky-700 hover:text-white ${
+                  pageIndex > 0 ? '' : 'pointer-events-none opacity-50'
+                }`}
+                href={featureHref(modelId, source, pageIndex - 1)}
+              >
+                <ChevronLeft className="h-3 w-3 shrink-0" />
+                {pageIndex > 0 ? pageIndex - 1 : 'Prev'}
+              </LinkOrDisabled>
+              <LinkOrDisabled
+                disabled={isNeuronPage && !hasNextIndex}
+                title="Next index"
+                className={`group flex ${prevNextHeight} flex-1 select-none flex-row items-center justify-center gap-x-0.5 px-1.5 font-mono text-[10px] font-medium text-slate-500 hover:bg-sky-700 hover:text-white ${
+                  isNeuronPage && !hasNextIndex ? 'pointer-events-none opacity-50' : ''
+                }`}
+                href={featureHref(modelId, source, pageIndex + 1)}
+              >
+                {Number.isNaN(pageIndex) ? 'Next' : pageIndex + 1}
+                <ChevronRight className="h-3 w-3 shrink-0" />
+              </LinkOrDisabled>
+            </div>
+            {layerStepRow('h-[19px] max-h-[19px] min-h-[19px]')}
+          </div>
         )}
         {trailing}
       </div>
