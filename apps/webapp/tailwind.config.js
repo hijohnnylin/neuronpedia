@@ -151,10 +151,10 @@ module.exports = {
         addVariant(`max-${name}`, [`@media not all and (min-width: ${minWidth}) { & }`, '&:where(.force-mobile *)']);
       });
     }),
-    // Where the navbar's buttons fit at full size (a 1366px laptop). Below it they step down through
-    // the screen variants above. Declared after them so it wins over `xl:` in the stylesheet.
+    // A 1366px laptop: where the navbar's buttons fit at full size and the home page's four feature
+    // panels fit in one row. Declared after the screen variants above so it wins over `xl:`.
     plugin(({ addVariant }) => {
-      addVariant('nav-full', '@media (min-width: 1366px) { &:where(:not(.force-mobile *)) }');
+      addVariant('laptop', '@media (min-width: 1366px) { &:where(:not(.force-mobile *)) }');
     }),
   ],
 };

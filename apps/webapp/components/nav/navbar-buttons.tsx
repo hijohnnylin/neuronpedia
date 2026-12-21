@@ -32,7 +32,7 @@ export default function NavBarButtons() {
     <>
       {IS_LOCALHOST && !DEMO_MODE && (
         <Link
-          className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+          className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
           href="/admin"
           prefetch={false}
         >
@@ -42,43 +42,43 @@ export default function NavBarButtons() {
 
       <Link
         href="/qwen3.6-27b/jlens"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
       >
         Jacobian Lens
-        <span className="absolute -right-1 -top-1.5 flex h-3 w-6 items-center justify-center rounded-full bg-red-600 text-[7px] font-bold text-white nav-full:h-3.5 nav-full:w-8 nav-full:text-[8px]">
+        <span className="absolute -right-1 -top-1.5 flex h-3 w-6 items-center justify-center rounded-full bg-red-600 text-[7px] font-bold text-white laptop:h-3.5 laptop:w-8 laptop:text-[8px]">
           NEW
         </span>
       </Link>
 
       <Link
         href="/llama3.3-70b-it/nla"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
       >
-        <div className="flex flex-col items-center justify-center gap-y-[1px] px-1 text-xs font-normal leading-tight sm:text-[8px] lg:text-[9px] xl:text-[10px] nav-full:text-[11px]">
+        <div className="flex flex-col items-center justify-center gap-y-[1px] px-1 text-xs font-normal leading-tight sm:text-[8px] lg:text-[9px] xl:text-[10px] laptop:text-[11px]">
           <div>Natural Language</div>
           <div>Autoencoders</div>
         </div>
-        <span className="absolute -right-1 -top-1 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white nav-full:h-3.5 nav-full:px-1.5 nav-full:text-[8px]">
+        <span className="absolute -right-1 -top-1 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white laptop:h-3.5 laptop:px-1.5 laptop:text-[8px]">
           MAY 26
         </span>
       </Link>
 
       <Link
         href="/llama3.3-70b-it/assistant-axis"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
       >
         Assistant Axis
-        <span className="absolute -right-1 -top-1.5 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white nav-full:h-3.5 nav-full:px-1.5 nav-full:text-[8px]">
+        <span className="absolute -right-1 -top-1.5 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white laptop:h-3.5 laptop:px-1.5 laptop:text-[8px]">
           JAN 26
         </span>
       </Link>
 
       <Link
         href="/gemma-2-2b/graph"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
       >
         Circuit Tracer
-        <span className="absolute -right-1 -top-1.5 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white nav-full:h-3.5 nav-full:px-1.5 nav-full:text-[8px]">
+        <span className="absolute -right-1 -top-1.5 flex h-3 items-center justify-center whitespace-nowrap rounded-full bg-emerald-600 px-1 text-[7px] font-semibold text-white laptop:h-3.5 laptop:px-1.5 laptop:text-[8px]">
           APR 26
         </span>
       </Link>
@@ -90,10 +90,10 @@ export default function NavBarButtons() {
           onClick={() => {
             setJumpToOpen(!jumpToOpen);
           }}
-          className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:text-[13px]"
+          className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:text-[13px]"
         >
           Jump To
-          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 nav-full:h-3.5 nav-full:w-3.5" />
+          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 laptop:h-3.5 laptop:w-3.5" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
@@ -183,9 +183,9 @@ export default function NavBarButtons() {
       {/* <ModelsDropdown isInBreadcrumb={false} /> */}
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]">
+        <DropdownMenu.Trigger className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]">
           Search
-          <ChevronDown className="ml-0.5 h-3 w-3 nav-full:h-3.5 nav-full:w-3.5" />
+          <ChevronDown className="ml-0.5 h-3 w-3 laptop:h-3.5 laptop:w-3.5" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
@@ -266,7 +266,7 @@ export default function NavBarButtons() {
         <Select.Trigger className="hidden w-full flex-1 select-none flex-row items-center justify-center gap-x-1 whitespace-pre rounded px-0 text-[13px] hover:text-sky-700 hover:underline focus:outline-none sm:pl-1 sm:uppercase">
           <Select.Value />
           <Select.Icon>
-            <ChevronDown className="ml-0.5 h-3 w-3 nav-full:h-3.5 nav-full:w-3.5" />
+            <ChevronDown className="ml-0.5 h-3 w-3 laptop:h-3.5 laptop:w-3.5" />
           </Select.Icon>
         </Select.Trigger>
         <Select.Portal>
@@ -333,7 +333,7 @@ export default function NavBarButtons() {
         href="/steer"
         prefetch={false}
         rel="noreferrer"
-        className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]"
+        className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]"
       >
         Steer
       </Link>
@@ -343,7 +343,7 @@ export default function NavBarButtons() {
           href="/sae-bench"
           prefetch={false}
           rel="noreferrer"
-          className="flex hidden cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]"
+          className="flex hidden cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]"
         >
           SAE Evals
         </Link>
@@ -353,7 +353,7 @@ export default function NavBarButtons() {
         href="https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/"
         target="_blank"
         rel="noreferrer"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]"
       >
         Exports
       </Link>
@@ -362,18 +362,18 @@ export default function NavBarButtons() {
         href="https://interp-engine.org"
         target="_blank"
         rel="noreferrer"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]"
       >
         interp-engine
-        <span className="absolute -right-1 -top-1.5 flex h-3 w-6 items-center justify-center rounded-full bg-red-600 text-[7px] font-bold text-white nav-full:h-3.5 nav-full:w-8 nav-full:text-[8px]">
+        <span className="absolute -right-1 -top-1.5 flex h-3 w-6 items-center justify-center rounded-full bg-red-600 text-[7px] font-bold text-white laptop:h-3.5 laptop:w-8 laptop:text-[8px]">
           NEW
         </span>
       </Link>
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="flex hidden cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]">
+        <DropdownMenu.Trigger className="flex hidden cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]">
           Guides
-          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 nav-full:h-3.5 nav-full:w-3.5" />
+          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 laptop:h-3.5 laptop:w-3.5" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
@@ -430,9 +430,9 @@ export default function NavBarButtons() {
       </DropdownMenu.Root>
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 pr-1.5 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] nav-full:px-1.5 nav-full:text-[13px]">
+        <DropdownMenu.Trigger className="flex cursor-pointer items-center whitespace-nowrap rounded-full px-1 py-1 pr-1.5 text-[10px] transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:text-[12.5px] laptop:px-1.5 laptop:text-[13px]">
           Docs
-          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 nav-full:h-3.5 nav-full:w-3.5" />
+          <ChevronDown className="-mr-0.5 ml-0.5 h-3 w-3 laptop:h-3.5 laptop:w-3.5" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
@@ -470,18 +470,18 @@ export default function NavBarButtons() {
         rel="noreferrer"
         aria-label="Community"
         title="Community"
-        className="flex cursor-pointer items-center whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-1 text-[10px] font-medium text-emerald-700 transition-all hover:bg-emerald-200 hover:text-emerald-700 focus:outline-none data-[state=open]:bg-emerald-700 data-[state=open]:text-white sm:mr-1 lg:text-[11px] xl:px-2.5 xl:text-[12.5px] nav-full:px-3 nav-full:text-[13px]"
+        className="flex cursor-pointer items-center whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-1 text-[10px] font-medium text-emerald-700 transition-all hover:bg-emerald-200 hover:text-emerald-700 focus:outline-none data-[state=open]:bg-emerald-700 data-[state=open]:text-white sm:mr-1 lg:text-[11px] xl:px-2.5 xl:text-[12.5px] laptop:px-3 laptop:text-[13px]"
       >
-        <MessagesSquare className="h-3 w-3 xl:mr-1 nav-full:mr-1.5 nav-full:h-3.5 nav-full:w-3.5" />
+        <MessagesSquare className="h-3 w-3 xl:mr-1 laptop:mr-1.5 laptop:h-3.5 laptop:w-3.5" />
         <span className="hidden xl:inline">Community</span>
       </Link>
       <Link
         href="/blog"
         aria-label="Blog"
         title="Blog"
-        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full bg-sky-100 px-1.5 py-1 text-[10px] font-medium text-sky-700 transition-all hover:bg-sky-200 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2.5 xl:text-[12.5px] nav-full:px-3 nav-full:text-[13px]"
+        className="relative flex cursor-pointer items-center whitespace-nowrap rounded-full bg-sky-100 px-1.5 py-1 text-[10px] font-medium text-sky-700 transition-all hover:bg-sky-200 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white lg:text-[11px] xl:px-2.5 xl:text-[12.5px] laptop:px-3 laptop:text-[13px]"
       >
-        <RssIcon className="h-3 w-3 xl:mr-1 nav-full:mr-1.5 nav-full:h-3.5 nav-full:w-3.5" />
+        <RssIcon className="h-3 w-3 xl:mr-1 laptop:mr-1.5 laptop:h-3.5 laptop:w-3.5" />
         <span className="hidden xl:inline">Blog</span>
       </Link>
 

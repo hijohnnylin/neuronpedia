@@ -200,10 +200,11 @@ export default async function Page() {
           >
             Featured Release - July 2026
           </div> */}
-          <div className="flex flex-col items-center justify-center gap-x-4 gap-y-0 px-1 pt-1.5 sm:flex-col sm:gap-y-0 sm:px-0 sm:pt-0">
-            <div className="flex w-full flex-row items-center justify-center sm:pb-0 sm:pt-0">
-              <div className="relative z-0 mb-3 mt-4 flex w-full flex-1 flex-col items-center justify-center rounded-lg px-3 sm:mx-0 sm:mb-0 sm:mt-2 sm:h-[300px] sm:min-h-[300px] sm:min-w-[900px] sm:max-w-[900px] sm:px-0">
-                <div className="relative z-0 mb-0 flex h-full w-full min-w-full max-w-screen-sm flex-1 flex-col items-center justify-center gap-x-14 gap-y-1 overflow-hidden rounded-3xl bg-[#e5e4df] px-3 py-7 text-center text-slate-600 shadow-[0_8px_36px_-8px_#444443b3] sm:flex-row sm:gap-y-0 sm:py-0 sm:pl-16">
+          {/* The featured panel is a fixed 900px row, so it keeps the stacked phone layout until lg. */}
+          <div className="flex flex-col items-center justify-center gap-x-4 gap-y-0 px-1 pt-1.5 lg:flex-col lg:gap-y-0 lg:px-0 lg:pt-0">
+            <div className="flex w-full flex-row items-center justify-center lg:pb-0 lg:pt-0">
+              <div className="relative z-0 mb-3 mt-4 flex w-full flex-1 flex-col items-center justify-center rounded-lg px-3 lg:mx-0 lg:mb-0 lg:mt-2 lg:h-[300px] lg:min-h-[300px] lg:min-w-[900px] lg:max-w-[900px] lg:px-0">
+                <div className="relative z-0 mb-0 flex h-full w-full min-w-full max-w-screen-sm flex-1 flex-col items-center justify-center gap-x-14 gap-y-1 overflow-hidden rounded-3xl bg-[#e5e4df] px-3 py-7 text-center text-slate-600 shadow-[0_8px_36px_-8px_#444443b3] lg:flex-row lg:gap-y-0 lg:py-0 lg:pl-16">
                   {/* <div className="absolute -right-2 -top-0.5" style={{ transform: 'rotate(35deg)' }}>
                     <span className="bg-amber-300 px-3 py-0.5 pl-4 text-[7px] font-medium leading-none text-slate-800">
                       FEATURED
@@ -212,18 +213,18 @@ export default async function Page() {
                   <div className="absolute left-0 top-0 cursor-help flex-row items-center justify-center rounded-br-3xl rounded-tl-3xl bg-[#666663]/20 px-8 py-[6px] text-[11px] font-semibold text-[#262625]/70">
                     Gurnee et al.
                   </div>
-                  <div className="content order-2 sm:order-1">
-                    <div className="mt-1 text-[26px] font-bold leading-tight tracking-tight text-[#666663] sm:mt-1 sm:mt-4 sm:whitespace-nowrap sm:px-10 sm:text-[32px] sm:leading-normal">
+                  <div className="content order-2 lg:order-1">
+                    <div className="mt-1 text-[26px] font-bold leading-tight tracking-tight text-[#666663] lg:mt-1 lg:mt-4 lg:whitespace-nowrap lg:px-10 lg:text-[32px] lg:leading-normal">
                       Jacobian Lens
                     </div>
-                    <div className="mt-1.5 text-sm font-medium leading-snug text-[#666663] sm:mt-0.5 sm:whitespace-nowrap sm:text-[13.5px] sm:leading-none">
+                    <div className="mt-1.5 text-sm font-medium leading-snug text-[#666663] lg:mt-0.5 lg:whitespace-nowrap lg:text-[13.5px] lg:leading-none">
                       Revealing a Global Workspace in Language Models
                     </div>
 
                     <Link href="/qwen3.6-27b/jlens" className="flex flex-row items-center justify-center gap-x-2">
                       <button
                         type="button"
-                        className="mt-3.5 h-16 min-h-16 w-[190px] min-w-[190px] transition-all sm:mb-0 sm:mb-2.5 sm:w-auto sm:min-w-0"
+                        className="mt-3.5 h-16 min-h-16 w-[190px] min-w-[190px] transition-all lg:mb-0 lg:mb-2.5 lg:w-auto lg:min-w-0"
                       >
                         <div className="flex h-14 min-h-14 flex-row items-center justify-center gap-x-2 rounded-xl bg-[#bf4d43] px-6 py-2 text-white shadow-sm shadow-[#666663]/60 transition-all hover:scale-105 hover:bg-[#bf4d43]/90">
                           <Search className="h-7 w-7" />
@@ -232,15 +233,15 @@ export default async function Page() {
                       </button>
                     </Link>
 
-                    <div className="mt-2 flex flex-col items-center justify-center gap-y-1 pb-1 sm:mt-2.5 sm:flex-row sm:gap-x-2">
+                    <div className="mt-2 flex flex-col items-center justify-center gap-y-1 pb-1 lg:mt-2.5 lg:flex-row lg:gap-x-2">
                       <HomeJlensWatchIntroButton />
 
                       <Link href={JLENS_BLOG_URL} target="_blank" rel="noreferrer noopener" className="">
                         <button
                           type="button"
-                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 sm:mt-0 sm:w-auto sm:min-w-0"
+                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 lg:mt-0 lg:w-auto lg:min-w-0"
                         >
-                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 sm:px-4">
+                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 lg:px-4">
                             <svg
                               xmlns="http://www.w3.org/2000/svg"
                               fill="none"
@@ -270,9 +271,9 @@ export default async function Page() {
                       <Link href={JLENS_PAPER_URL} target="_blank" rel="noreferrer noopener" className="">
                         <button
                           type="button"
-                          className="mt-1 h-11 max-h-11 min-h-11 w-[130px] min-w-[130px] transition-all hover:scale-105 sm:mt-0 sm:w-auto sm:min-w-0"
+                          className="mt-1 h-11 max-h-11 min-h-11 w-[130px] min-w-[130px] transition-all hover:scale-105 lg:mt-0 lg:w-auto lg:min-w-0"
                         >
-                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 sm:px-4">
+                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 lg:px-4">
                             <Newspaper className="h-5 min-h-5 w-5 min-w-5" />
                             <div className="text-[12px] font-semibold leading-tight">Paper</div>
                           </div>
@@ -281,9 +282,9 @@ export default async function Page() {
                       {/* <Link href={JLENS_GITHUB_URL} target="_blank" rel="noreferrer noopener" className="">
                         <button
                           type="button"
-                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 sm:mt-0 sm:w-auto sm:min-w-0"
+                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 lg:mt-0 lg:w-auto lg:min-w-0"
                         >
-                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 sm:px-3">
+                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 lg:px-3">
                             <CodeXml className="h-5 w-5" />
                             <div className="text-[12px] font-semibold leading-tight">Code</div>
                           </div>
@@ -292,9 +293,9 @@ export default async function Page() {
                       <Link href={JLENS_HF_URL} target="_blank" rel="noreferrer noopener" className="">
                         <button
                           type="button"
-                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 sm:mt-0 sm:w-auto sm:min-w-0"
+                          className="mt-1 h-11 max-h-11 min-h-11 w-[136px] min-w-[136px] transition-all hover:scale-105 lg:mt-0 lg:w-auto lg:min-w-0"
                         >
-                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 sm:px-3">
+                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 lg:px-3">
                             <Scale className="h-5 w-5" />
                             <div className="text-[12px] font-semibold leading-tight">Weights</div>
                           </div>
@@ -303,14 +304,14 @@ export default async function Page() {
                       <Link href={JLENS_PLUS_PLUS_EXAMPLE_URL} target="_blank" rel="noreferrer noopener" className="">
                         <button
                           type="button"
-                          className="relative mt-1 h-11 max-h-11 min-h-11 w-[130px] min-w-[130px] transition-all hover:scale-105 sm:mt-0 sm:w-auto sm:min-w-0"
+                          className="relative mt-1 h-11 max-h-11 min-h-11 w-[130px] min-w-[130px] transition-all hover:scale-105 lg:mt-0 lg:w-auto lg:min-w-0"
                         >
                           <span className="absolute -right-1.5 -top-1.5 z-10 flex h-3.5 items-center justify-center whitespace-nowrap rounded-full bg-red-600 px-1.5 text-[8px] font-bold text-white">
                             OCT &apos;26
                           </span>
-                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 sm:gap-x-1 sm:px-4">
+                          <div className="flex h-11 max-h-11 min-h-11 flex-row items-center justify-center gap-x-1.5 rounded-xl bg-[#D4A274] px-2 py-2 text-[#262625] shadow-sm shadow-[#666663]/60 lg:gap-x-1 lg:px-4">
                             <Glasses className="h-5 min-h-5 w-5 min-w-5" />
-                            <div className="text-[12px] font-semibold leading-tight sm:text-[11px] sm:leading-[12px]">
+                            <div className="text-[12px] font-semibold leading-tight lg:text-[11px] lg:leading-[12px]">
                               J++ Lens
                             </div>
                           </div>
@@ -318,7 +319,7 @@ export default async function Page() {
                       </Link>
                     </div>
                   </div>
-                  <div className="order-1 h-full w-full overflow-hidden py-2 sm:order-2">
+                  <div className="order-1 h-full w-full overflow-hidden py-2 lg:order-2">
                     <HomeDemoVideo src={`${ASSET_BASE_URL}/jlens/homedemo.mp4`} />
                   </div>
                 </div>
@@ -327,7 +328,8 @@ export default async function Page() {
           </div>
         </div>
 
-        <div className="mb-6 flex w-full max-w-screen-2xl flex-col items-center justify-center gap-x-3 sm:mb-10 sm:flex-row sm:px-3">
+        {/* Four panels at 320px need about 1340px in a row, so tablets and small laptops get a 2x2 grid. */}
+        <div className="mb-6 flex w-full max-w-screen-2xl flex-col items-center justify-center gap-x-3 sm:mb-10 sm:px-3 md:grid md:grid-cols-[repeat(2,320px)] md:gap-x-6 md:gap-y-3 laptop:flex laptop:flex-row laptop:gap-x-3 laptop:gap-y-0">
           <div className="relative z-0 mb-3 mt-3 flex w-full flex-col items-center justify-center rounded-lg px-3 sm:mx-0 sm:mb-2 sm:h-[210px] sm:min-h-[210px] sm:min-w-[320px] sm:max-w-[320px] sm:flex-1 sm:px-0">
             <div className="relative z-0 mb-0 flex h-full w-full min-w-full max-w-screen-sm flex-1 flex-col items-center justify-center gap-x-8 gap-y-1 rounded-3xl bg-[#f3dfe3] px-3 py-7 text-center text-slate-600 shadow-sm shadow-[#8f5763]/30 sm:gap-y-0 sm:px-5 sm:py-7">
               <div className="absolute left-0 top-0 cursor-help flex-row items-center justify-center rounded-br-3xl rounded-tl-3xl bg-[#e4c0c7] px-7 py-[6px] text-[11px] font-semibold text-[#8a4a57]">

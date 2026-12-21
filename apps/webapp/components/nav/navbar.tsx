@@ -132,12 +132,12 @@ export default function NavBar({ session }: { session: Session | null }) {
               <>
                 <button
                   type="button"
-                  className="flex h-9 w-full shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm transition-all duration-75 hover:bg-slate-50 focus:outline-none sm:ml-1.5 sm:h-7 sm:w-auto sm:px-2 nav-full:ml-1.5 nav-full:h-8 nav-full:px-3"
+                  className="flex h-9 w-full shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm transition-all duration-75 hover:bg-slate-50 focus:outline-none sm:ml-1.5 sm:h-7 sm:w-auto sm:px-2 laptop:ml-1.5 laptop:h-8 laptop:px-3"
                   onClick={() => {
                     setSignInModalOpen(true);
                   }}
                 >
-                  <p className="w-full whitespace-nowrap text-center text-xs font-normal text-slate-600 sm:text-[10px] lg:text-[11px] nav-full:text-xs">
+                  <p className="w-full whitespace-nowrap text-center text-xs font-normal text-slate-600 sm:text-[10px] lg:text-[11px] laptop:text-xs">
                     Sign In
                   </p>
                 </button>

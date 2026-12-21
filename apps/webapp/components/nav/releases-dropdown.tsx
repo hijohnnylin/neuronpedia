@@ -47,13 +47,11 @@ export default function ReleasesDropdown({ breadcrumb = false }: { breadcrumb?: 
         className={`flex cursor-pointer items-center whitespace-nowrap rounded-full py-1 ${
           breadcrumb
             ? '-mx-1.5 px-2.5'
-            : 'px-1.5 text-[10px] lg:text-[11px] xl:px-2 xl:text-[12.5px] nav-full:px-2.5 nav-full:text-[13px]'
+            : 'px-1.5 text-[10px] lg:text-[11px] xl:px-2 xl:text-[12.5px] laptop:px-2.5 laptop:text-[13px]'
         } transition-all hover:bg-sky-100 hover:text-sky-700 focus:outline-none data-[state=open]:bg-sky-700 data-[state=open]:text-white`}
       >
         <span>Releases</span>
-        <ChevronDown
-          className={`-mr-0.5 ml-0.5 ${breadcrumb ? 'h-3.5 w-3.5' : 'h-3 w-3 nav-full:h-3.5 nav-full:w-3.5'}`}
-        />
+        <ChevronDown className={`-mr-0.5 ml-0.5 ${breadcrumb ? 'h-3.5 w-3.5' : 'h-3 w-3 laptop:h-3.5 laptop:w-3.5'}`} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
