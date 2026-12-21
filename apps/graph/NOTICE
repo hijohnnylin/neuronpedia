@@ -29,6 +29,10 @@ Specifically:
   * The set of gradient-freeze sites follows `ln_detach_hooks` and
     `attn_detach_hooks` in `llamascopium/circuits/attribution.py`.
 
+`neuronpedia_graph/crm_attribution_speed.py` is derived from
+`greedily_collect_attribution` in `llamascopium/circuits/attribution.py`: the same
+feature collection, with less frequent re-ranking and a preallocated row buffer.
+
 The attribution algorithm itself is not copied. `attribute`, `prune_attribution`,
 `NodeIndexedMatrix` and the `SparseDictionary` replacement modules are imported
 from llamascopium and run unmodified.

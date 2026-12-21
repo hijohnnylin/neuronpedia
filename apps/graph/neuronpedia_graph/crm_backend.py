@@ -13,6 +13,7 @@ import torch
 from llamascopium.backend.attribution import AttributionResult, prune_attribution
 from llamascopium.models.sparse_dictionary import SparseDictionary
 
+from .crm_attribution_speed import install as _install_fast_attribution
 from .format_converter import _build_sae_metadata, convert_to_neuronpedia_graph
 from .runtime_env import get_device, get_model_dtype, get_model_engine
 from .schemas import ForwardPassResponse, GraphGenerationResponse, SalientLogit
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
 # the branch that picks it, purely to keep the two symmetric: llamascopium depends on
 # transformer-lens unconditionally, so this does not avoid importing TransformerLens.
 type CRMModel = TransformerLensLanguageModel | InterpEngineLanguageModel
+
+# llamascopium's feature collection, swapped for a faster one that returns the same graph.
+_install_fast_attribution()
 
 NP_MODEL_ID = os.getenv("NP_MODEL_ID", "qwen3-1.7b")
 NP_TRANSCODER_SOURCE_SET = os.getenv("NP_TRANSCODER_SOURCE_SET")
