@@ -37,7 +37,7 @@ export const GRAPH_GENERATION_ENABLED_MODELS = ['gemma-2-2b', 'gemma-3-4b-it', '
 
 export const LORSA_MODELS = ['qwen3-1.7b'];
 export const LORSA_BATCH_SIZE = 16;
-export const LORSA_MAX_TOKENS = 10;
+export const LORSA_MAX_TOKENS = 32;
 export const GRAPH_MODEL_MAP = {
   'gemma-2-2b': 'google/gemma-2-2b',
   'gemma-3-4b-it': 'google/gemma-3-4b-it',
