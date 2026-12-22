@@ -28,7 +28,14 @@ from typing import Any, Iterable
 import numpy as np
 import torch
 from datasets import load_dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import (
+    MODEL_FOR_CAUSAL_LM_MAPPING,
+    MODEL_FOR_IMAGE_TEXT_TO_TEXT_MAPPING,
+    AutoConfig,
+    AutoModelForCausalLM,
+    AutoModelForImageTextToText,
+    AutoTokenizer,
+)
 
 try:
     from tqdm import tqdm
@@ -543,6 +550,39 @@ def get_model_config_value(model: AutoModelForCausalLM, field_name: str) -> Any:
     )
 
 
+def load_model(model_name: str, model_kwargs: dict[str, Any]) -> Any:
+    """Load with AutoModelForCausalLM, or as image-text-to-text if that is all it maps to.
+
+    Some multimodal checkpoints (e.g. Inkling 2 Mini) have no causal LM mapping. Their
+    image-text-to-text class runs on text alone and returns the same attentions.
+    """
+    config_kwargs = {
+        key: model_kwargs[key]
+        for key in ("trust_remote_code", "cache_dir", "revision")
+        if key in model_kwargs
+    }
+    config_class = type(AutoConfig.from_pretrained(model_name, **config_kwargs))
+    if (
+        config_class not in MODEL_FOR_CAUSAL_LM_MAPPING
+        and config_class in MODEL_FOR_IMAGE_TEXT_TO_TEXT_MAPPING
+    ):
+        return AutoModelForImageTextToText.from_pretrained(model_name, **model_kwargs)
+    return AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
+
+
+def get_num_layer_visits(model: AutoModelForCausalLM) -> int:
+    """Return how many decoder layers one forward pass runs.
+
+    Looped models (e.g. Inkling 2 Mini) run some layers several times with shared
+    weights and return one attention tensor per run ("visit"), in execution order.
+    Every other model runs each layer once, so this is just num_hidden_layers.
+    """
+    try:
+        return get_model_config_value(model, "total_num_hidden_layers")
+    except AttributeError:
+        return get_model_config_value(model, "num_hidden_layers")
+
+
 # Layer-type markers (as they appear in HF configs' `layer_types`) for token
 # mixers that do NOT return softmax attention weights via output_attentions,
 # e.g. Qwen3-Next / Qwen3.5+ Gated DeltaNet or Mamba-style recurrent blocks.
@@ -563,6 +603,9 @@ def resolve_attention_layer_indices(
     i-th *attention* layer, not the i-th model layer. This reads the config's
     `layer_types` to recover the true global layer index for each returned
     attention tensor. Dense models (no `layer_types`) map 1:1.
+
+    `n_layers` counts layer visits (see get_num_layer_visits). On a looped model
+    the indices are visits too, while `layer_types` lists each physical layer once.
     """
     try:
         layer_types = get_model_config_value(model, "layer_types")
@@ -584,6 +627,13 @@ def resolve_attention_layer_indices(
             f"{layer_types}. Update NON_ATTENTION_LAYER_MARKERS to match this "
             "architecture."
         )
+    if n_layers != get_model_config_value(model, "num_hidden_layers"):
+        if len(indices) != len(layer_types):
+            raise RuntimeError(
+                "Looped models with non-attention layers are not supported: "
+                f"config.layer_types={layer_types}."
+            )
+        return list(range(n_layers))
     return indices
 
 
@@ -863,6 +913,9 @@ def compute_attention_metrics_for_batch(
     n_heads_runtime = attentions[0].shape[1]
     in_warmup = not sequence_state.boundaries_set
 
+    # Weights are used exactly as returned. Models with an attention sink (e.g.
+    # Inkling 2 Mini) drop the sink column, so their rows sum to less than 1; do not
+    # renormalize, or the mass the head sent to the sink is lost.
     for attention_pos, attention in enumerate(attentions):
         layer_idx = attention_layer_indices[attention_pos]
         layer_attention_float = attention.float()
@@ -1318,7 +1371,7 @@ def run_head_metrics(
     previous_cache_environment = configure_model_cache_environment(model_cache_dir)
     try:
         tokenizer = AutoTokenizer.from_pretrained(args.model_name, **tokenizer_kwargs)
-        model = AutoModelForCausalLM.from_pretrained(args.model_name, **model_kwargs)
+        model = load_model(args.model_name, model_kwargs)
     finally:
         restore_cache_environment(previous_cache_environment)
 
@@ -1335,7 +1388,7 @@ def run_head_metrics(
     model.to(device)
     model.eval()
 
-    n_layers = get_model_config_value(model, "num_hidden_layers")
+    n_layers = get_num_layer_visits(model)
     n_heads = get_model_config_value(model, "num_attention_heads")
     attention_layer_indices = resolve_attention_layer_indices(model, n_layers)
     if len(attention_layer_indices) != n_layers:

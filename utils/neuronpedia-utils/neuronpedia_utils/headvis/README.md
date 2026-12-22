@@ -164,6 +164,29 @@ Six metrics per head are written to `scatter_data.json` (and to the
 | `qk_distance_variance` | Variance of the same. |
 | `induction_score` | Mean attention to the position after a prior occurrence of the same token. |
 
+Attention weights are used as the model returns them, without renormalizing.
+Models with an attention sink (e.g. Inkling 2 Mini) leave the sink column out, so
+their rows sum to less than 1. The missing mass lowers the self, previous-token,
+induction and distance scores, and `pattern_entropy` and `qk_distance_variance` are
+no longer those of a full distribution. Compare heads within such a model, not with
+models that have no sink.
+
+## Looped models
+
+Looped models run some layers several times per forward pass with shared weights.
+For these, `layer` counts layer **visits** in execution order rather than physical
+layers, and each visit gets its own metrics and head files. Inkling 2 Mini has 24
+layers and runs layers 6-17 three times, which gives 48 visits, `L0` to `L47`:
+
+| visits | physical layers |
+|---|---|
+| 0-5 | 0-5 |
+| 6-17, 18-29, 30-41 | 6-17, on passes 1, 2 and 3 |
+| 42-47 | 18-23 |
+
+`n_layers` and `pipeline_config.num_hidden_layers` in `config.json` are the visit
+count. On every other model a visit is just a layer.
+
 ## Run every model in `np_model_to_hf.json`
 
 ```bash

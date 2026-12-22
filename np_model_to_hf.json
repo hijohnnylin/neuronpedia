@@ -39,5 +39,6 @@
   "olmo-3-1125-32b": "allenai/Olmo-3-1125-32B",
   "qwen3-32b": "Qwen/Qwen3-32B",
   "llama3.3-70b-it": "meta-llama/Llama-3.3-70B-Instruct",
-  "deepseek-v4-flash": "deepseek-ai/DeepSeek-V4-Flash"
+  "deepseek-v4-flash": "deepseek-ai/DeepSeek-V4-Flash",
+  "inkling-2-mini": "thinkingmachines/Inkling-2-Mini"
 }
