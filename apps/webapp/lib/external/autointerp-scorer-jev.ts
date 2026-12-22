@@ -10,22 +10,29 @@ import { decoyScoreActivationsRaw } from './autointerp-scorer-recall-json';
 // questions about a JSON `state` with calibrated probabilities instead of generated text, and
 // evaluates every question in one request in parallel, so one explanation costs one request.
 //
-// Three score types share this file:
+// Four score types share this file:
 // - jev_detection: one yes/no question per example on the plain text. Value = balanced accuracy.
 // - jev_fuzz: the same, but the tokens the feature fires on are wrapped in << >>. Value =
 //   balanced accuracy. Catches explanations that are true of any text ("the word 'the'").
 // - jev_score: one 5-level rating of the explanation against the top examples. Value = Jev's
 //   probability-weighted level / 4, so it is continuous in [0, 1].
+// - jev_score-1_16: the same rating with about half the tokens, for bulk scoring. It shows the
+//   top 10 distinct examples cropped around the peak, runs on a pinned model, and skips the logits question.
 //
-// All three also ask whether the feature's top output logits fit the explanation and store the
+// The first three also ask whether the feature's top output logits fit the explanation and store the
 // answer in jsonDetails as `logit_fit`. It never enters `value`: for many features the top logits
 // are byte-pair fragments, and folding that in penalizes a correct explanation.
 
 export const JEV_SCORE_MODEL_NAME = 'jev-latest';
-export const JEV_SCORE_TYPE_NAMES = ['jev_fuzz', 'jev_detection', 'jev_score'] as const;
+export const JEV_SCORE_1_16_MODEL_NAME = 'jev-1.16.0';
+export const JEV_SCORE_TYPE_NAMES = ['jev_fuzz', 'jev_detection', 'jev_score', 'jev_score-1_16'] as const;
 export type JevScoreTypeName = (typeof JEV_SCORE_TYPE_NAMES)[number];
 export const isJevScoreType = (name: string): name is JevScoreTypeName =>
   (JEV_SCORE_TYPE_NAMES as readonly string[]).includes(name);
+
+// The model a score type runs on, which is also the model name its scores are stored under.
+export const jevModelNameForScoreType = (type: JevScoreTypeName): string =>
+  type === 'jev_score-1_16' ? JEV_SCORE_1_16_MODEL_NAME : JEV_SCORE_MODEL_NAME;
 
 const TYPESAFE_API_URL = 'https://api.typesafe.ai/v1/systemone';
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -35,6 +42,10 @@ const MAX_ATTEMPTS = 3;
 const FUZZ_MARK_MIN = 3;
 export const NOUL_THRESHOLD = 0.5;
 const HOLISTIC_MAX_EXAMPLES = 12;
+// jev_score-1_16 shows what the np_acts-logits-general explainer reads: 10 examples, each the peak
+// token and up to 24 tokens on each side, so at most 49.
+const HOLISTIC_1_16_MAX_EXAMPLES = 10;
+const HOLISTIC_1_16_TOKENS_AROUND_PEAK = 24;
 const MAX_TOP_LOGITS = 10;
 
 export const JEV_SCORE_LEVELS = [
@@ -147,6 +158,30 @@ export function markedText(tokens: string[], values: number[]): string {
     .replace(/\n/g, ' ');
 }
 
+// Keeps the peak token and up to `radius` tokens on each side of it.
+export function cropToPeak(tokens: string[], values: number[], radius: number) {
+  const peak = Math.max(0, values.indexOf(Math.max(...values)));
+  const start = Math.max(0, peak - radius);
+  const end = peak + radius + 1;
+  return { tokens: tokens.slice(start, end), values: values.slice(start, end) };
+}
+
+// Crops every text to its peak and keeps the first `count` distinct ones. The route already drops
+// repeated full texts, but different texts can still share the same words around the peak.
+export function uniqueCrops<T extends { tokens: string[]; values: number[] }>(
+  activations: T[],
+  radius: number,
+  count: number,
+) {
+  const byText = new Map<string, { tokens: string[]; values: number[] }>();
+  activations.forEach((a) => {
+    const crop = cropToPeak(a.tokens, a.values, radius);
+    const key = crop.tokens.join('');
+    if (!byText.has(key)) byText.set(key, crop);
+  });
+  return [...byText.values()].slice(0, count);
+}
+
 // Mean of the true-positive rate and the true-negative rate, in [0, 1]. Chance is 0.5.
 export function balancedAccuracy(predictions: boolean[], truths: boolean[]): number {
   let tp = 0;
@@ -176,11 +211,15 @@ const sleep = (ms: number) =>
   });
 
 // Shared with the interpretability check, which asks Choice questions of the same endpoint.
-export async function callJev(state: unknown, questions: Record<string, JevQuestion>): Promise<JevResponse> {
+export async function callJev(
+  state: unknown,
+  questions: Record<string, JevQuestion>,
+  model: string = JEV_SCORE_MODEL_NAME,
+): Promise<JevResponse> {
   if (!TYPESAFE_API_KEY) {
     throw new ApiError(503, 'Jev scoring is not configured on this server.');
   }
-  const body = JSON.stringify({ state, model: JEV_SCORE_MODEL_NAME, questions });
+  const body = JSON.stringify({ state, model, questions });
   for (let attempt = 0; ; attempt += 1) {
     let res: Response;
     try {
@@ -318,6 +357,7 @@ async function scoreFuzzOrDetection(
 }
 
 async function scoreHolistic(
+  type: 'jev_score' | 'jev_score-1_16',
   topActivations: Activation[],
   explanation: Explanation,
   topLogits: string[],
@@ -326,7 +366,12 @@ async function scoreHolistic(
   if (topActivations.length === 0) {
     throw badRequest('Scoring with this method needs activating example texts, and this feature has none stored.');
   }
-  const examples = topActivations.slice(0, HOLISTIC_MAX_EXAMPLES).map((a) => ({
+  const isCompact = type === 'jev_score-1_16';
+  const modelName = jevModelNameForScoreType(type);
+  const shown = isCompact
+    ? uniqueCrops(topActivations, HOLISTIC_1_16_TOKENS_AROUND_PEAK, HOLISTIC_1_16_MAX_EXAMPLES)
+    : topActivations.slice(0, HOLISTIC_MAX_EXAMPLES);
+  const examples = shown.map((a) => ({
     text: plainText(a.tokens),
     marked_text: markedText(a.tokens, a.values),
     str_tokens: a.tokens,
@@ -343,6 +388,7 @@ async function scoreHolistic(
         criteria: JEV_SCORE_LEVELS,
       },
     },
+    modelName,
   );
   const answer = resp.answers.rating as ScoreAnswer;
   const value = answer.score / (JEV_SCORE_LEVELS.length - 1);
@@ -355,15 +401,15 @@ async function scoreHolistic(
     confidence: answer.confidence,
     probabilities: answer.probabilities,
     examples,
-    logit_fit: await logitFit(explanation.description, topLogits),
+    logit_fit: isCompact ? null : await logitFit(explanation.description, topLogits),
   };
 
   return prisma.explanationScore.create({
     data: {
       value,
       explanationId: explanation.id,
-      explanationScoreTypeName: 'jev_score',
-      explanationScoreModelName: JEV_SCORE_MODEL_NAME,
+      explanationScoreTypeName: type,
+      explanationScoreModelName: modelName,
       initiatedByUserId: user.id,
       jsonDetails: JSON.stringify(jsonDetails),
     },
@@ -378,8 +424,8 @@ export const generateScoreJev = async (
   topLogits: string[],
   user: AuthenticatedUser,
 ) => {
-  if (type === 'jev_score') {
-    return scoreHolistic(topActivations, explanation, topLogits, user);
+  if (type === 'jev_score' || type === 'jev_score-1_16') {
+    return scoreHolistic(type, topActivations, explanation, topLogits, user);
   }
   return scoreFuzzOrDetection(type, topActivations, zeroActivations, explanation, topLogits, user);
 };

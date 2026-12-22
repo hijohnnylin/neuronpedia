@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import { getActivationsForFeature, markNearZeroAsNonActivating } from '@/lib/db/neuron-dashboard';
 import { getAutoInterpKeyToUse } from '@/lib/db/userSecret';
 import { generateScoreEleuther } from '@/lib/external/autointerp-scorer-eleuther';
-import { generateScoreJev, isJevScoreType, JEV_SCORE_MODEL_NAME } from '@/lib/external/autointerp-scorer-jev';
+import { generateScoreJev, isJevScoreType, jevModelNameForScoreType } from '@/lib/external/autointerp-scorer-jev';
 import {
   generateScoreNlaReconstructor,
   generateScoreNlaVerbalizer,
@@ -56,7 +56,7 @@ import { getUserByName } from '../../../../lib/db/user';
  *                 example: "gpt-4o-mini"
  *               scorerType:
  *                 type: string
- *                 description: The type of scoring method to use (recall_alt, eleuther_fuzz, eleuther_recall, eleuther_embedding, jev_fuzz, jev_detection, or jev_score). The jev_* types ignore scorerModel.
+ *                 description: The type of scoring method to use (recall_alt, eleuther_fuzz, eleuther_recall, eleuther_embedding, jev_fuzz, jev_detection, jev_score, or jev_score-1_16). The jev_* types ignore scorerModel.
  *                 example: "recall_alt"
  *     responses:
  *       200:
@@ -155,12 +155,14 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
 
     // Jev scorers use the server's TypeSafe key and a fixed model, so they skip the model lookup
     // and the user's OpenRouter key.
-    const isJev = isJevScoreType(explanationScoreType.name);
+    const jevModelName = isJevScoreType(explanationScoreType.name)
+      ? jevModelNameForScoreType(explanationScoreType.name)
+      : null;
 
     let explanationScoreModel: ExplanationScoreModel | null = null;
     let scorerKey = '';
     const scorerKeyType = UserSecretType.OPENROUTER;
-    if (!isJev) {
+    if (!jevModelName) {
       // get the scorer model type
       explanationScoreModel = await prisma.explanationScoreModel.findUnique({
         where: {
@@ -179,7 +181,7 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       }
       scorerKey = foundKey || '';
     }
-    const explanationScoreModelName = explanationScoreModel ? explanationScoreModel.name : JEV_SCORE_MODEL_NAME;
+    const explanationScoreModelName = jevModelName ?? explanationScoreModel?.name ?? '';
     const explanationScoreModelOpenRouterId = explanationScoreModel ? explanationScoreModel.openRouterModelId : null;
 
     // if the explanation score type and model already exist for this explanationId, return error

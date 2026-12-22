@@ -131,7 +131,10 @@ export default function ExplanationScoreDetailDialog() {
         explanationScoreDetailScore.explanationScoreTypeName === 'jev_detection'
       ) {
         setJevFuzzDetectionJson(parsedJson as JevFuzzDetectionJsonDetails);
-      } else if (explanationScoreDetailScore.explanationScoreTypeName === 'jev_score') {
+      } else if (
+        explanationScoreDetailScore.explanationScoreTypeName === 'jev_score' ||
+        explanationScoreDetailScore.explanationScoreTypeName === 'jev_score-1_16'
+      ) {
         setJevHolisticJson(parsedJson as JevHolisticJsonDetails);
       }
     }
@@ -534,67 +537,69 @@ export default function ExplanationScoreDetailDialog() {
                 </div>
               )}
 
-            {explanationScoreDetailScore?.explanationScoreTypeName === 'jev_score' && jevHolisticJson && (
-              <div className="flex w-full flex-col gap-y-4 px-5 pb-10 pt-3 text-slate-600">
-                {renderJevLogitFit(jevHolisticJson.logit_fit, jevHolisticJson.model)}
-                <div className="flex flex-col gap-y-1">
-                  <div className="flex flex-row items-center gap-x-4 text-[10px] font-medium uppercase text-slate-400">
-                    <span>
-                      Rating {jevHolisticJson.score.toFixed(2)} / {jevHolisticJson.levels.length - 1}
-                    </span>
-                    <span className="flex flex-row items-center gap-x-1">
-                      Confidence {(jevHolisticJson.confidence * 100).toFixed(0)}%
-                      <CustomTooltip trigger={<Info className="h-3 w-3" />}>
-                        How peaked the probability distribution over levels is. Low confidence often means the
-                        explanation is too broad or fits only some of the examples.
-                      </CustomTooltip>
-                    </span>
-                  </div>
-                  <table className="w-full max-w-3xl">
-                    {jevHolisticJson.levels.map((level, i) => {
-                      const p = jevHolisticJson.probabilities[String(i)] || 0;
-                      return (
-                        <tr key={i}>
-                          <td className="whitespace-pre px-2 py-0.5 text-right font-mono text-[10px] text-slate-400">
-                            {i}
-                          </td>
-                          <td className="px-2 py-0.5 text-xs">{level}</td>
-                          <td className="w-40 px-2 py-0.5">
-                            <div className="h-2 w-full rounded bg-slate-200">
-                              <div className="h-2 rounded bg-emerald-500" style={{ width: `${p * 100}%` }} />
-                            </div>
-                          </td>
-                          <td className="whitespace-pre px-2 py-0.5 text-right font-mono text-[10px]">
-                            {(p * 100).toFixed(1)}%
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </table>
-                </div>
-                <div className="flex flex-col gap-y-1">
-                  <div className="text-[10px] font-medium uppercase text-slate-400">
-                    Examples Rated (tokens the feature fires on were marked with {'<< >>'} in the prompt)
+            {(explanationScoreDetailScore?.explanationScoreTypeName === 'jev_score' ||
+              explanationScoreDetailScore?.explanationScoreTypeName === 'jev_score-1_16') &&
+              jevHolisticJson && (
+                <div className="flex w-full flex-col gap-y-4 px-5 pb-10 pt-3 text-slate-600">
+                  {renderJevLogitFit(jevHolisticJson.logit_fit, jevHolisticJson.model)}
+                  <div className="flex flex-col gap-y-1">
+                    <div className="flex flex-row items-center gap-x-4 text-[10px] font-medium uppercase text-slate-400">
+                      <span>
+                        Rating {jevHolisticJson.score.toFixed(2)} / {jevHolisticJson.levels.length - 1}
+                      </span>
+                      <span className="flex flex-row items-center gap-x-1">
+                        Confidence {(jevHolisticJson.confidence * 100).toFixed(0)}%
+                        <CustomTooltip trigger={<Info className="h-3 w-3" />}>
+                          How peaked the probability distribution over levels is. Low confidence often means the
+                          explanation is too broad or fits only some of the examples.
+                        </CustomTooltip>
+                      </span>
+                    </div>
+                    <table className="w-full max-w-3xl">
+                      {jevHolisticJson.levels.map((level, i) => {
+                        const p = jevHolisticJson.probabilities[String(i)] || 0;
+                        return (
+                          <tr key={i}>
+                            <td className="whitespace-pre px-2 py-0.5 text-right font-mono text-[10px] text-slate-400">
+                              {i}
+                            </td>
+                            <td className="px-2 py-0.5 text-xs">{level}</td>
+                            <td className="w-40 px-2 py-0.5">
+                              <div className="h-2 w-full rounded bg-slate-200">
+                                <div className="h-2 rounded bg-emerald-500" style={{ width: `${p * 100}%` }} />
+                              </div>
+                            </td>
+                            <td className="whitespace-pre px-2 py-0.5 text-right font-mono text-[10px]">
+                              {(p * 100).toFixed(1)}%
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </table>
                   </div>
                   <div className="flex flex-col gap-y-1">
-                    {jevHolisticJson.examples.map((item, i) => (
-                      <div key={i} className="font-mono text-[10px]">
-                        <ActivationItem
-                          tokensToDisplayAroundMaxActToken={32}
-                          activation={{
-                            tokens: item.str_tokens,
-                            values: item.activations,
-                            maxValueTokenIndex: item.activations.indexOf(Math.max(...item.activations)),
-                          }}
-                          overallMaxActivationValueInList={Math.max(...item.activations)}
-                          overrideTextSize="text-[10.5px]"
-                        />
-                      </div>
-                    ))}
+                    <div className="text-[10px] font-medium uppercase text-slate-400">
+                      Examples Rated (tokens the feature fires on were marked with {'<< >>'} in the prompt)
+                    </div>
+                    <div className="flex flex-col gap-y-1">
+                      {jevHolisticJson.examples.map((item, i) => (
+                        <div key={i} className="font-mono text-[10px]">
+                          <ActivationItem
+                            tokensToDisplayAroundMaxActToken={32}
+                            activation={{
+                              tokens: item.str_tokens,
+                              values: item.activations,
+                              maxValueTokenIndex: item.activations.indexOf(Math.max(...item.activations)),
+                            }}
+                            overallMaxActivationValueInList={Math.max(...item.activations)}
+                            overrideTextSize="text-[10.5px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {explanationScoreDetailScore?.explanationScoreTypeName === 'eleuther_embedding' && (
               <div className="flex w-full flex-col gap-y-2 px-5 pb-10 pt-2 text-slate-600">
