@@ -2,6 +2,7 @@
 
 import ModelSelector from '@/components/feature-selector/model-selector';
 import SourceSelector from '@/components/feature-selector/source-selector';
+import { SourceReleaseWithPartialRelations } from '@/prisma/generated/zod';
 import { useRouter } from '@bprogress/next';
 import React from 'react';
 
@@ -13,7 +14,9 @@ export default function JumpToSAE({
   callback = () => {},
   modelOnSeparateRow = false,
   showModel = true,
+  pageRelease,
 }: {
+  pageRelease?: SourceReleaseWithPartialRelations;
   modelId?: string;
   layer?: string;
   filterToRelease?: string;
@@ -62,6 +65,7 @@ export default function JumpToSAE({
           filterToRelease={filterToRelease}
           filterToFeaturedReleases={filterToFeaturedReleases}
           filterToPublic
+          pageRelease={pageRelease}
         />
         <button
           type="button"

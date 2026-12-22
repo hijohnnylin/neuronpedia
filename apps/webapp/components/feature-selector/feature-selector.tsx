@@ -12,6 +12,7 @@ import {
   getSourceSetNameFromSource,
   isNeuronLayerSource,
 } from '@/lib/utils/source';
+import { SourceReleaseWithPartialRelations } from '@/prisma/generated/zod';
 import { useRouter } from '@bprogress/next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDownIcon, ChevronLeft, ChevronRight, Search } from 'lucide-react';
@@ -188,7 +189,9 @@ export default function FeatureSelector({
   trailing,
   nextPrevBelowIndex = false,
   neuronMoe,
+  pageRelease,
 }: {
+  pageRelease?: SourceReleaseWithPartialRelations;
   defaultModelId?: string;
   defaultSourceSet?: string;
   defaultSource?: string;
@@ -443,6 +446,7 @@ export default function FeatureSelector({
             compact={Boolean(stepsRightOfGo && loop)}
             noOptionsChangedCallback={setHasNoSources}
             includeSteerableNeurons={includeSteerableNeurons}
+            pageRelease={pageRelease}
           />
           {stepsRightOfGo
             ? // On a phone Prev/Next are hidden, so the layer steps stay under the layer box. Compare columns

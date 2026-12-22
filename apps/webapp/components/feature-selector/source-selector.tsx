@@ -49,6 +49,7 @@ export default function SourceSelector({
   compact = false,
   noOptionsChangedCallback,
   includeSteerableNeurons = false,
+  pageRelease,
 }: {
   modelId: string;
   defaultSource?: string;
@@ -74,13 +75,32 @@ export default function SourceSelector({
   noOptionsChangedCallback?: (hasNoOptions: boolean) => void;
   // With filterToInferenceEnabled, also offer neuron layers that can be steered
   includeSteerableNeurons?: boolean;
+  // The release whose page this picker is on. An unlisted release is left out of the global
+  // release list, so its own page passes it in to offer its source sets.
+  pageRelease?: SourceReleaseWithPartialRelations;
 }) {
   const isMount = useIsMount();
   const router = useRouter();
   // Layers offered in the "Attention At Layer" submenu. Prefer an explicit list
   // (non-contiguous for hybrid models); otherwise fall back to 0..numHeadLayers-1.
   const headLayerList = headLayers ?? Array.from({ length: numHeadLayers }, (_, i) => i);
-  const { getSourceSetsForModelId, releases, getSourceSet, getReleaseForSourceSet, globalModels } = useGlobalContext();
+  const {
+    getSourceSetsForModelId,
+    releases: globalReleases,
+    getSourceSet,
+    getReleaseForSourceSet: getGlobalReleaseForSourceSet,
+    globalModels,
+  } = useGlobalContext();
+  const releases =
+    pageRelease && !globalReleases.some((r) => r.name === pageRelease.name)
+      ? [...globalReleases, pageRelease]
+      : globalReleases;
+  const getReleaseForSourceSet = (mId: string, setName: string) =>
+    getGlobalReleaseForSourceSet(mId, setName) ||
+    (pageRelease?.sourceSets?.some((ss) => ss.modelId === mId && ss.name === setName) ? pageRelease : undefined);
+  // On an unlisted release's own page, filterToPublic still lets that release's sets through.
+  const isInUnlistedPageRelease = (ss: SourceSetWithPartialRelations) =>
+    pageRelease?.visibility === 'UNLISTED' && isSourceSetInRelease(ss, pageRelease.name);
 
   const modelDefaultSourceSet = globalModels[modelId]?.defaultSourceSetName;
   // By name, with the model's defaultSourceSetName first
@@ -190,7 +210,7 @@ export default function SourceSelector({
       sourceSets = sourceSets
         .filter((ss) => ss.modelId === modelId && ss.name !== NEURONS_SOURCESET)
         .filter((ss) => (filterToRelease ? isSourceSetInRelease(ss, filterToRelease) : true))
-        .filter((ss) => (filterToPublic ? ss.visibility === 'PUBLIC' : true))
+        .filter((ss) => (filterToPublic ? ss.visibility === 'PUBLIC' || isInUnlistedPageRelease(ss) : true))
         .filter((ss) => (filterToInferenceEnabled ? ss.sources?.some((s) => s.inferenceEnabled) : true))
         .filter((ss) => (filterToOnlyHasDashboards ? ss.hasDashboards : true))
         .sort(byModelDefaultThenName);
@@ -210,7 +230,9 @@ export default function SourceSelector({
         if (filterToPublic) {
           sourceSets = sourceSets.map((ss) => ({
             ...ss,
-            sources: ss.sources?.filter((s) => s.visibility === 'PUBLIC'),
+            sources: ss.sources?.filter(
+              (s) => s.visibility === 'PUBLIC' || (isInUnlistedPageRelease(ss) && s.visibility === 'UNLISTED'),
+            ),
           }));
         }
         if (!inHeadMode && sourceSets[0].sources && sourceSets[0].sources.length > 0 && sourceSets[0].sources[0].id) {

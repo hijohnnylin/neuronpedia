@@ -40,7 +40,13 @@ export default function JumpToPane({
         modelId={defaultModelId}
         layer={
           release
-            ? release.defaultSourceId || getFirstSourceForRelease(release, Visibility.PUBLIC, false, false)?.id
+            ? release.defaultSourceId ||
+              getFirstSourceForRelease(
+                release,
+                release.visibility === Visibility.UNLISTED ? Visibility.UNLISTED : Visibility.PUBLIC,
+                false,
+                false,
+              )?.id
             : defaultSourceId || defaultModelId in globalModels
               ? defaultSourceId ||
                 getFirstSourceForModel(globalModels[defaultModelId], Visibility.PUBLIC, false, false)?.id
@@ -48,6 +54,7 @@ export default function JumpToPane({
         }
         filterToRelease={release?.name}
         filterToFeaturedReleases={filterToFeaturedReleases}
+        pageRelease={release}
       />
       <div className="flex w-full flex-col items-start">
         <div className="mb-0.5 font-sans text-[10px] font-medium uppercase text-slate-500">Jump to Feature</div>
@@ -60,6 +67,7 @@ export default function JumpToPane({
           filterToPublic
           filterToFeaturedReleases={false}
           openInNewTab={false}
+          pageRelease={release}
         />
       </div>
       {showRandomFeature && (
