@@ -57,6 +57,7 @@ function cleanNlaPartialText(raw: string): string {
 
 const DEFAULT_EXPLANATION_TYPE = 'np_max-act-logits';
 const DEFAULT_EXPLANATION_MODEL = 'gemini-2.5-flash-lite';
+const DEFAULT_EXPLANATION_SCORE_TYPE = 'jev_score-1_16';
 
 // On mobile, show this many explanations until the user asks for all of them.
 const MOBILE_EXPLANATIONS_SHOWN = 3;
@@ -152,7 +153,10 @@ export default function ExplanationsPane({
 
   useEffect(() => {
     if (explanationScoreTypes.length > 0) {
-      setSelectedExplanationScoreType(explanationScoreTypes.filter((type) => type.featured).reverse()[0]);
+      const featured = explanationScoreTypes.filter((type) => type.featured);
+      setSelectedExplanationScoreType(
+        featured.find((t) => t.name === DEFAULT_EXPLANATION_SCORE_TYPE) || featured[featured.length - 1],
+      );
     }
   }, [explanationScoreTypes]);
 
