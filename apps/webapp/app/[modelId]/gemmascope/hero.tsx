@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/shadcn/button';
 import { getVisibilityBadge } from '@/components/visibility-badge';
+import { externalLinkLabel } from '@/lib/utils/link-label';
 import { SourceReleaseWithPartialRelations } from '@/prisma/generated/zod';
 import { Visibility } from '@prisma/client';
 import React from 'react';
@@ -16,8 +17,8 @@ export default function Hero({ release }: { release: SourceReleaseWithPartialRel
           )}
           <div className="text-[17px] font-bold text-slate-900">{release.description}</div>
           <div className="mt-1 flex w-full flex-1 flex-col items-start justify-start gap-x-2 text-sm font-normal text-slate-500 sm:flex-row sm:items-center sm:justify-start">
-            {release.creatorName}
-            <div className="flex flex-col items-start justify-center gap-x-1.5 sm:flex-row sm:items-center">
+            <span className="shrink-0">{release.creatorName}</span>
+            <div className="flex flex-col items-start justify-center gap-x-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-start">
               {release?.urls.map((url, i) => (
                 <React.Fragment key={i}>
                   <span className="hidden sm:block">·</span>
@@ -28,7 +29,7 @@ export default function Hero({ release }: { release: SourceReleaseWithPartialRel
                     rel="noreferrer"
                     className="text-[11px] text-slate-400 hover:text-sky-700 hover:underline"
                   >
-                    {new URL(url).hostname.replace('www.', '')} ↗
+                    {externalLinkLabel(url)} ↗
                   </a>
                 </React.Fragment>
               ))}

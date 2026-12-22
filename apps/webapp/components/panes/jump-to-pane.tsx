@@ -71,7 +71,7 @@ export default function JumpToPane({
         />
       </div>
       {showRandomFeature && (
-        <div className="flex flex-1 flex-col">
+        <div className="flex shrink-0 flex-col items-start">
           <div className="mb-1 whitespace-pre font-sans text-[10px] font-normal uppercase text-slate-500">
             Random Feature
           </div>
