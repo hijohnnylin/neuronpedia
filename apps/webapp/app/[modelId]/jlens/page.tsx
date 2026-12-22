@@ -46,7 +46,7 @@ export default async function Page({
   const { modelId } = await params;
   const { shareId } = await searchParams;
 
-  const model = await prisma.model.findUnique({ where: { id: modelId }, select: { id: true } });
+  const model = await prisma.model.findUnique({ where: { id: modelId }, select: { id: true, instruct: true } });
   if (!model) {
     notFound();
   }
@@ -108,5 +108,12 @@ export default async function Page({
     };
   }
 
-  return <JlensPageClient modelId={modelId} share={share} inferenceAvailable={inferenceAvailable} />;
+  return (
+    <JlensPageClient
+      modelId={modelId}
+      share={share}
+      inferenceAvailable={inferenceAvailable}
+      instruct={model.instruct}
+    />
+  );
 }

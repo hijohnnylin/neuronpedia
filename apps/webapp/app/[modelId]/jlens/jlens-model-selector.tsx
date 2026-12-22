@@ -66,6 +66,18 @@ export const JLENS_MODEL_TOGGLE_OPTIONS = [
     ],
   },
   {
+    modelId: 'inkling-2-mini',
+    displayName: 'Inkling 2 Mini',
+    demos: [
+      { shareId: 'cmxwrtjo50007gv2xc2uq9w36', displayName: '💬 Verbal Report' },
+      { shareId: 'cmxwt1igh000egv2xfrq10kqa', displayName: '🤔 Directed Modulation' },
+      { shareId: 'cmxwt1l2w000fgv2xc8dt7aoe', displayName: '🕷️ Multi-Hop Reasoning' },
+      { shareId: 'cmxwrv0b3000agv2x544v6uf0', displayName: '🛜 General Broadcast' },
+      { shareId: 'cmxwrvhjq000cgv2x71vp4uit', displayName: '🤼 Versus Logit-Lens' },
+      { shareId: 'cmxwrvq1u000dgv2xgq071265', displayName: '🫀 J++ Lens' },
+    ],
+  },
+  {
     modelId: 'gemma-3-1b',
     displayName: 'Gemma 1B',
     demos: [{ shareId: 'cmre470y20000vf2xaw0xccb9', displayName: '🏛️ Multi-Hop Reasoning' }],
@@ -106,7 +118,7 @@ const FEATURED_MODEL_IDS = JLENS_MODEL_TOGGLE_OPTIONS.filter((o) => 'featured' i
 // these is active, its name shows on the tab, so the dropdown trigger just reads
 // "Models". Any other model (even if it has curated demos) shows its name in the
 // dropdown trigger instead.
-const TAB_MODEL_IDS: readonly string[] = ['qwen3.6-27b', 'gemma-3-12b', 'deepseek-v4-flash'];
+const TAB_MODEL_IDS: readonly string[] = ['qwen3.6-27b', 'inkling-2-mini', 'gemma-3-12b', 'deepseek-v4-flash'];
 
 // Inference models with no fitted Jacobian lens.
 const NO_JLENS_MODEL_IDS: readonly string[] = ['gemma-4-31b-it'];
@@ -365,8 +377,31 @@ function ModelLensInfoHover({
 // Absolute "?" at the right edge of a tab; the tab needs `sm:pr-7` to make room.
 const TAB_INFO_CLASS = 'right-2 top-1/2 hidden -translate-y-1/2 sm:absolute sm:block';
 
+// A pinned tab's label: two lines on mobile (name, then a smaller slate line), one line from sm up.
+function TabLabel({
+  top,
+  bottom,
+  active,
+  children,
+}: {
+  top: string;
+  bottom: string;
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <span className="flex flex-col items-center sm:hidden">
+        <span className="leading-[1.1]">{top}</span>
+        <span className={`text-[8.5px] leading-[1.1] ${active ? 'text-slate-300' : 'text-slate-400'}`}>{bottom}</span>
+      </span>
+      <span className="hidden sm:inline">{children}</span>
+    </>
+  );
+}
+
 const tabClass = (active: boolean, rounding: string) =>
-  `relative flex h-7 cursor-pointer items-center justify-center border text-[10px] sm:text-[11px] font-medium transition-colors hover:z-20 hover:border-sky-700 hover:bg-sky-100 sm:px-3 ${rounding} ${
+  `relative flex h-8 cursor-pointer items-center justify-center border text-[10px] leading-none sm:h-7 sm:text-[11px] sm:leading-normal font-medium transition-colors hover:z-20 hover:border-sky-700 hover:bg-sky-100 sm:px-3 ${rounding} ${
     active ? 'z-10 border-sky-700 bg-sky-700 text-white hover:bg-sky-700' : 'border-slate-200 bg-white text-slate-500'
   }`;
 
@@ -428,14 +463,26 @@ export default function JlensModelSelector({
         className="flex w-full flex-col items-end justify-center gap-y-1.5 sm:w-auto sm:items-center sm:gap-y-1.5"
         id="jlens-model-selector"
       >
-        <div className="z-10 inline-flex h-7">
+        <div className="z-10 -mb-1 inline-flex h-8 sm:mb-0 sm:h-7">
           <button
             type="button"
             onClick={() => onModelChange('qwen3.6-27b')}
-            className={tabClass(modelId === 'qwen3.6-27b', 'rounded-l-md px-2.5 sm:rounded-l-lg sm:pr-7')}
+            className={tabClass(modelId === 'qwen3.6-27b', 'rounded-l-md px-1.5 sm:rounded-l-lg sm:pr-7')}
           >
-            Qwen <span className="hidden sm:inline sm:px-1">3.6</span> 27B
+            <TabLabel top="Qwen" bottom="3.6 27B" active={modelId === 'qwen3.6-27b'}>
+              Qwen 3.6 27B
+            </TabLabel>
             <ModelLensInfoHover modelId="qwen3.6-27b" side="bottom" className={TAB_INFO_CLASS} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onModelChange('inkling-2-mini')}
+            className={`-ml-px ${tabClass(modelId === 'inkling-2-mini', 'px-1.5 sm:pr-7')}`}
+          >
+            <TabLabel top="Inkling" bottom="2 Mini" active={modelId === 'inkling-2-mini'}>
+              Inkling 2 Mini
+            </TabLabel>
+            <ModelLensInfoHover modelId="inkling-2-mini" side="bottom" className={TAB_INFO_CLASS} />
           </button>
           {/* <button
             type="button"
@@ -447,36 +494,39 @@ export default function JlensModelSelector({
           <button
             type="button"
             onClick={() => onModelChange('gemma-3-12b')}
-            className={`-ml-px ${tabClass(modelId === 'gemma-3-12b', 'px-2.5 sm:pr-7')}`}
+            className={`-ml-px ${tabClass(modelId === 'gemma-3-12b', 'px-1.5 sm:pr-7')}`}
           >
-            Gemma <span className="hidden sm:inline sm:px-1">3</span> 12B
+            <TabLabel top="Gemma" bottom="3 12B" active={modelId === 'gemma-3-12b'}>
+              Gemma 3 12B
+            </TabLabel>
             <ModelLensInfoHover modelId="gemma-3-12b" side="bottom" className={TAB_INFO_CLASS} />
           </button>
           <button
             type="button"
             onClick={() => onModelChange('deepseek-v4-flash')}
-            className={`-ml-px ${tabClass(modelId === 'deepseek-v4-flash', 'px-2.5 sm:pr-7')}`}
+            className={`-ml-px ${tabClass(modelId === 'deepseek-v4-flash', 'px-1.5 sm:pr-7')}`}
           >
-            <span className="sm:hidden">DSv4</span>
-            <span className="hidden sm:inline">DeepSeek V4 Flash</span>
+            <TabLabel top="DeepSeek" bottom="V4 Flash" active={modelId === 'deepseek-v4-flash'}>
+              DeepSeek V4 Flash
+            </TabLabel>
             <ModelLensInfoHover modelId="deepseek-v4-flash" side="bottom" className={TAB_INFO_CLASS} />
           </button>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
-                className={`relative -ml-px flex ${!hasDedicatedTab ? 'w-[110px] min-w-[110px] max-w-[110px] sm:w-[130px] sm:min-w-[130px] sm:max-w-[120px]' : 'w-[70px] min-w-[70px] max-w-[70px] sm:w-[120px] sm:min-w-[120px] sm:max-w-[120px]'} justify-center gap-x-1 px-2 text-[10px] ${tabClass(!hasDedicatedTab, 'rounded-r-md sm:rounded-r-lg')}`}
+                className={`relative -ml-px flex ${!hasDedicatedTab ? 'w-[110px] min-w-[110px] max-w-[110px] sm:w-[130px] sm:min-w-[130px] sm:max-w-[120px]' : 'w-[52px] min-w-[52px] max-w-[52px] sm:w-[120px] sm:min-w-[120px] sm:max-w-[120px]'} justify-center gap-x-1 px-2 text-[10px] ${tabClass(!hasDedicatedTab, 'rounded-r-md sm:rounded-r-lg')}`}
               >
-                <span className="flex-1 truncate pr-2">
+                <span className="flex-1 truncate pr-1.5 sm:pr-2">
                   {!hasDedicatedTab ? (
-                    (globalModels[modelId]?.displayName ?? modelId)
+                    (globalModels[modelId]?.displayName ?? currentOption?.displayName ?? modelId)
                   ) : (
-                    <span className="">
-                      <span className="hidden sm:inline">Other</span> Models
-                    </span>
+                    <TabLabel top="Other" bottom="Models" active={false}>
+                      Other Models
+                    </TabLabel>
                   )}
                 </span>
-                <ChevronDownIcon className="absolute right-1 h-3 w-3 shrink-0 sm:right-2 sm:h-3.5 sm:w-3.5" />
+                <ChevronDownIcon className="absolute right-0.5 h-2.5 w-2.5 shrink-0 sm:right-2 sm:h-3.5 sm:w-3.5" />
               </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
@@ -497,7 +547,9 @@ export default function JlensModelSelector({
                       } hover:bg-slate-100`}
                     >
                       <span className="flex flex-row items-center gap-x-1.5 whitespace-nowrap font-sans">
-                        {globalModels[mId]?.displayNameShort ?? mId}
+                        {globalModels[mId]?.displayNameShort ??
+                          JLENS_MODEL_TOGGLE_OPTIONS.find((o) => o.modelId === mId)?.displayName ??
+                          mId}
                         <ModelLensInfoHover modelId={mId} side="right" className="flex" />
                       </span>
                       {FEATURED_MODEL_IDS.includes(mId) && (

@@ -26,6 +26,9 @@ from neuronpedia_inference.engine_adapter import (
     assert_steer_layers_declared,
     assert_steering_available,
     declares_static_taps,
+    expert_neuron_layer,
+    model_loop,
+    resid_pre_restarts,
     tlens_hook_to_point,
 )
 from neuronpedia_inference.inference_utils.sampling import (
@@ -248,25 +251,34 @@ async def run_batched_generate(
             yield msg
 
 
-def steer_target(hook_name: str) -> Address:
+def steer_target(hook_name: str, loop: Any = None) -> Address:
     """The engine point a steer at a TransformerLens ``hook_name`` writes.
 
     ``resid_pre[X]`` is the output of decoder layer ``X-1`` (``resid_post[X-1]``), or the embedding
-    output for ``X == 0``; ``resid_post[X]`` maps directly; ``hook_z`` steers the concatenated
+    output for ``X == 0``. On a looped trunk (``loop``, the model's ``LoopPlan``) the first visit of
+    each loop pass after the first restarts from the prelude's state, so its ``resid_pre`` is no
+    earlier visit's output and is written as itself; ``resid_post[X]`` maps directly; ``hook_z`` steers the concatenated
     per-head attention output that attention-output SAEs live in; ``mlp.hook_post`` (``mlp_act``)
     steers MLP neurons. One mapping for every backend, so a pod passes a check for one target and
     reaches the engine at the same one.
     """
+    expert_layer = expert_neuron_layer(hook_name)
+    if expert_layer is not None:
+        # An MoE model's neurons: the engine writes the change through the experts' down projection.
+        return Address("expert_act", expert_layer)
     address = tlens_hook_to_point(hook_name)
     name, layer = address.name, address.layer
     if layer is None:
         raise ValueError(f"Engine steering needs a per-layer hook, but {hook_name!r} maps to the global point {name!r}")
     if name == "resid_pre":
-        return Address("embeddings") if layer == 0 else Address("resid_post", layer - 1)
-    if name in ("resid_post", "z", "mlp_act"):
+        if layer == 0:
+            return Address("embeddings")
+        return Address("resid_pre", layer) if resid_pre_restarts(loop, layer) else Address("resid_post", layer - 1)
+    # mlp_in (TL mlp.hook_in): the normed MLP input, where mlp-input SAEs live (Inkling 2 Mini).
+    if name in ("resid_post", "z", "mlp_act", "mlp_in"):
         return Address(name, layer)
     raise ValueError(
-        f"Engine steering supports resid_pre/resid_post/attn.hook_z/mlp.hook_post hooks only, got {hook_name!r}"
+        f"Engine steering supports resid_pre/resid_post/attn.hook_z/mlp.hook_in/mlp.hook_post hooks only, got {hook_name!r}"
     )
 
 
@@ -292,7 +304,7 @@ def reject_unsteerable_targets(
         hook_name = _hook_of(feature)
         what = f"{feature.source}/{feature.index}" if isinstance(feature, NPSteerFeature) else hook_name
         try:
-            point = SteeringSpec.at(steer_target(hook_name)).point
+            point = SteeringSpec.at(steer_target(hook_name, model_loop(model))).point
         except ValueError as exc:
             logger.warning("Cannot steer %s: %s", what, exc)
             return JSONResponse(content={"error": f"Cannot steer {what}: {exc}"}, status_code=400)
@@ -319,9 +331,12 @@ def reject_unsteerable_targets(
 
 
 def _steer_width(model: Any, point: str) -> int:
-    """The vector length a steer at ``point`` takes: the per-head attention output for ``z``, else d_model."""
+    """The vector length a steer at ``point`` takes: the per-head attention output for ``z``, the flat
+    expert neurons for ``expert_act``, else d_model."""
     if point == "z":
         return int(model.n_heads) * int(model.head_dim)
+    if point == "expert_act":
+        return int(SAEManager.get_instance().mlp_width or 0)
     return int(model.d_model)
 
 
@@ -335,7 +350,7 @@ def steer_write_targets(features: Sequence[NPSteerFeature | NPSteerVector]) -> d
     targets: dict[str, set[int]] = {}
     for feature in features:
         try:
-            spec = SteeringSpec.at(steer_target(_hook_of(feature)))
+            spec = SteeringSpec.at(steer_target(_hook_of(feature), model_loop()))
         except ValueError:
             continue
         targets.setdefault(spec.point, set()).update(spec.layers)
@@ -353,14 +368,14 @@ def check_steer_vector_widths(vectors: Sequence[NPSteerVector]) -> None:
     sae_manager = SAEManager.get_instance()
     for vector in vectors:
         try:
-            point = steer_target(vector.hook).name
+            point = steer_target(vector.hook, model_loop(model)).name
         except ValueError:
             continue
-        if point in ("embeddings", "resid_post"):
+        if point in ("embeddings", "resid_pre", "resid_post", "mlp_in"):
             width: int | None = int(model.d_model)
         elif point == "z":
             width = int(model.n_heads) * int(model.head_dim)
-        else:
+        else:  # mlp_act, or expert_act on an MoE model, where mlp_width is n_experts * d_expert
             width = sae_manager.mlp_width if sae_manager.mlp_width_uniform else None
         if width and len(vector.steering_vector) != width:
             raise SteerVectorError(
@@ -393,7 +408,7 @@ def features_to_steering_specs(settings: SteeringSettings) -> list[SteeringSpec]
             raise ValueError("A feature has no steering vector")
         coeff = settings.strength_multiplier * f.strength
         op = _steer_op(settings.steer_method, f.steering_vector, coeff, normalize=settings.normalize_steering)
-        specs.append(SteeringSpec.at(steer_target(_hook_of(f)), op))
+        specs.append(SteeringSpec.at(steer_target(_hook_of(f), model_loop()), op))
     return specs
 
 

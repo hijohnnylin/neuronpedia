@@ -267,6 +267,20 @@ def test_an_unknown_source_falls_back_to_something_expensive():
     assert unknown > known
 
 
+def test_a_neuron_read_is_not_charged_an_sae_encode():
+    """A `neurons` source reads one neuron out of the captured hook: no [n_tokens, d_sae] encode,
+    so a long prompt on a neuron page is costed by its capture alone, not by the d_sae fallback."""
+    manager = memory_cost.SAEManager.get_instance()
+    assert isinstance(manager, MagicMock)  # the autouse stub
+    manager.get_sae_type.side_effect = lambda s: "neurons" if s == "36" else "saelens-1"
+    prompt = "x" * 1000
+    neuron = activation_single_cost(SimpleNamespace(source="36", prompt=prompt))
+    unknown_sae = activation_single_cost(SimpleNamespace(source="9-not-recorded", prompt=prompt))
+    # Capture only: 1000 tokens of the fallback hook width at the model dtype, with the overhead.
+    assert neuron == int(memory_cost._OVERHEAD_FACTOR * 1000 * memory_cost._FALLBACK_D_IN * 2)
+    assert neuron < unknown_sae / 10
+
+
 @pytest.mark.parametrize(
     ("estimator", "request_obj"),
     [
@@ -330,3 +344,69 @@ def test_sae_residency_expands_the_all_layers_default():
 def test_sae_residency_finds_the_source_in_every_request_shape(request_obj):
     """Missing a shape would admit a steer or util request with no residency reserved."""
     assert sae_residency_bytes(request_obj) == D_SAE_WIDE * D_IN * 4
+
+
+def test_a_whole_set_neuron_search_is_one_capture_group_and_one_visit_laid_out():
+    """48 neuron visits of 147,456 units: the largest capture group (capture_groups, at most
+    CAPTURE_GROUP_BYTES) plus one visit's block at the model dtype. Not all 48
+    captures at once plus a 131k-wide SAE encode."""
+    manager = memory_cost.SAEManager.get_instance()
+    assert isinstance(manager, MagicMock)  # the autouse stub
+    sources = [str(i) for i in range(48)]
+    width = 128 * 1152
+    manager.get_sae_type.side_effect = lambda s: "neurons" if s in sources else "saelens-1"
+    manager.get_d_in.side_effect = lambda s: width if s in sources else D_IN
+    manager.get_sae_hook.side_effect = lambda s: f"blocks.{s}.mlp.hook_post"
+    manager.is_dfa_enabled.side_effect = lambda s: False
+    request = SimpleNamespace(prompt="x" * 100_000, selected_sources=sources, source_set="neurons", num_results=50)
+
+    tokens = 1024  # the stub's token limit
+    per_hook = tokens * width * 2
+    groups = memory_cost.capture_groups(sources, tokens)
+    assert [len(g) for g in groups] == [memory_cost.CAPTURE_GROUP_BYTES // per_hook] * len(groups[:-1]) + [
+        len(groups[-1])
+    ]
+    assert sum(len(g) for g in groups) == 48
+    largest_group = max(len(g) for g in groups) * per_hook
+    one_visit = tokens * width * 2
+    results = 4 * 50 * (tokens + 8) * 4
+    assert activation_all_cost(request) == int(memory_cost._OVERHEAD_FACTOR * (largest_group + one_visit + results))
+
+
+def test_a_routed_expert_neuron_search_is_charged_its_routed_capture_not_a_flat_visit():
+    """Inkling 2 shaped: 48 expert-neuron visits, ranked from the routed [top_k, d_expert] capture."""
+    from neuronpedia_inference.engine_adapter import set_moe_expert_shape  # noqa: PLC0415
+
+    manager = memory_cost.SAEManager.get_instance()
+    assert isinstance(manager, MagicMock)  # the autouse stub
+    sources = [str(i) for i in range(48)]
+    width = 128 * 1152
+    manager.get_sae_type.side_effect = lambda s: "neurons"
+    manager.get_d_in.side_effect = lambda s: width
+    manager.get_sae_hook.side_effect = lambda s: f"blocks.{s}.mlp.hook_expert_act"
+    manager.is_dfa_enabled.side_effect = lambda s: False
+    request = SimpleNamespace(prompt="x" * 100_000, selected_sources=sources, source_set="neurons", num_results=50)
+    set_moe_expert_shape((128, 1152), top_k=8)
+    try:
+        tokens = 1024  # the stub's token limit
+        routed = 8 * 1152
+        per_hook = tokens * routed * 2
+        groups = memory_cost.capture_groups(sources, tokens)
+        assert len(groups) == 1  # 48 x 18.9 MB fits one 1 GiB group: one forward
+        visit = 2 * tokens * routed * 2 + tokens * 64 * 8 + 3 * 256 * width * 2 + 8 * width * 4
+        results = 4 * 50 * (tokens + 8) * 4
+        expected = int(memory_cost._OVERHEAD_FACTOR * (48 * per_hook + visit + results))
+        assert activation_all_cost(request) == expected
+        assert expected < 2 * 1024**3
+    finally:
+        set_moe_expert_shape(None)
+
+
+def test_capture_groups_keep_a_shared_hook_together_and_an_oversized_one_alone():
+    manager = memory_cost.SAEManager.get_instance()
+    assert isinstance(manager, MagicMock)  # the autouse stub
+    hooks = {"a": "h1", "b": "h1", "c": "h2", "big": "h3", "d": "h4"}
+    widths = {"a": 1000, "b": 1000, "c": 1000, "big": 10**9, "d": 1000}
+    manager.get_sae_hook.side_effect = lambda s: hooks[s]
+    manager.get_d_in.side_effect = lambda s: widths[s]
+    assert memory_cost.capture_groups(["a", "b", "c", "big", "d"], 10) == [["a", "b", "c"], ["big"], ["d"]]

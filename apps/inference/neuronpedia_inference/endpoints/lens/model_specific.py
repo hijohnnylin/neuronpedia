@@ -77,6 +77,52 @@ def _config_mlp_width(model: Any, hf_model_id: str | None) -> Any:
     return width
 
 
+def resolve_moe_expert_shape(model: Any, hf_model_id: str | None) -> tuple[int, int] | None:
+    """``(n_experts, d_expert)`` of a mixture-of-experts model's routed experts, or None for a dense one.
+
+    On such a model a ``neurons`` source is the routed experts' hidden neurons, numbered
+    ``expert * d_expert + unit`` (how the MoE neuron dashboards number them), rather than a dense MLP's.
+    The expert count is ``n_routed_experts`` (Inkling 2, DeepSeek), ``num_experts`` (Qwen-MoE, OLMoE) or
+    ``num_local_experts`` (Mixtral, gpt-oss); the width is ``moe_intermediate_size`` where a config
+    states one beside a dense width, else ``intermediate_size``.
+    """
+    hf_config = _try_get_hf_config(model, hf_model_id)
+    if hf_config is None:
+        return None
+    text_config = hf_config.get_text_config() if hasattr(hf_config, "get_text_config") else hf_config
+    n_experts = next(
+        (
+            v
+            for v in (getattr(text_config, k, None) for k in ("n_routed_experts", "num_experts", "num_local_experts"))
+            if isinstance(v, int) and v > 1
+        ),
+        None,
+    )
+    if n_experts is None:
+        return None
+    d_expert = getattr(text_config, "moe_intermediate_size", None) or getattr(text_config, "intermediate_size", None)
+    if not isinstance(d_expert, int) or d_expert <= 0:
+        return None
+    return n_experts, d_expert
+
+
+def resolve_moe_top_k(model: Any, hf_model_id: str | None) -> int | None:
+    """How many routed experts each token goes to on a mixture-of-experts model, or None.
+
+    ``num_experts_per_tok`` (Inkling 2, DeepSeek, Qwen-MoE, Mixtral), ``moe_top_k`` or
+    ``experts_per_token`` (gpt-oss).
+    """
+    hf_config = _try_get_hf_config(model, hf_model_id)
+    if hf_config is None:
+        return None
+    text_config = hf_config.get_text_config() if hasattr(hf_config, "get_text_config") else hf_config
+    for key in ("num_experts_per_tok", "moe_top_k", "experts_per_token"):
+        value = getattr(text_config, key, None)
+        if isinstance(value, int) and value > 0:
+            return value
+    return None
+
+
 def resolve_mlp_width(model: Any, hf_model_id: str | None) -> int | None:
     """Return the MLP hidden width (``d_mlp``), or ``None`` if the config does not give it.
 

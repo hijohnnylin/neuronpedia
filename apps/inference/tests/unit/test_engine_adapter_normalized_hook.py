@@ -129,14 +129,14 @@ class TestFinish:
         (plain,) = _capture_points(["blocks.2.hook_resid_mid"])
         (normalized,) = _capture_points(["blocks.2.ln2.hook_normalized"])
         # The plain point is passed through untouched -- the same object, not an equal tensor.
-        assert _finish(plain, x, model) is x
-        assert torch.allclose(_finish(normalized, x, model), pre_gain_normalized(x, EPS))
+        assert _finish(plain, {plain.address: x}, model) is x
+        assert torch.allclose(_finish(normalized, {normalized.address: x}, model), pre_gain_normalized(x, EPS))
 
     def test_the_models_own_epsilon_is_the_one_applied(self):
         """A hard-coded default would be within tolerance of every real config, so this uses one
         that is not: the two epsilons differ enough to distinguish which was used."""
         x = torch.randn(1, 4, D_MODEL) * 0.01
         (normalized,) = _capture_points(["blocks.2.ln2.hook_normalized"])
-        finished = _finish(normalized, x, _model(rms_norm_eps=0.5))
+        finished = _finish(normalized, {normalized.address: x}, _model(rms_norm_eps=0.5))
         assert torch.allclose(finished, pre_gain_normalized(x, 0.5))
         assert not torch.allclose(finished, pre_gain_normalized(x, 1e-6), atol=1e-3)

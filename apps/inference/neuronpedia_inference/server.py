@@ -68,7 +68,12 @@ from neuronpedia_inference.endpoints.lens.lens_loader import (
     place_jacobian_lens_on_device,
     place_jacobian_lens_on_worker,
 )
-from neuronpedia_inference.endpoints.lens.model_specific import mlp_width_is_uniform, resolve_mlp_width
+from neuronpedia_inference.endpoints.lens.model_specific import (
+    mlp_width_is_uniform,
+    resolve_mlp_width,
+    resolve_moe_expert_shape,
+    resolve_moe_top_k,
+)
 from neuronpedia_inference.endpoints.lens.oracle import prepare_oracle
 from neuronpedia_inference.endpoints.lens.oracle import router as lens_oracle_router
 from neuronpedia_inference.endpoints.lens.prompt import (
@@ -90,6 +95,7 @@ from neuronpedia_inference.endpoints.util.sae_vector import router as sae_vector
 from neuronpedia_inference.endpoints.util.similarity_matrix_pred import (
     router as similarity_matrix_pred_router,
 )
+from neuronpedia_inference.engine_adapter import set_moe_expert_shape
 from neuronpedia_inference.logging import initialize_logging
 from neuronpedia_inference.operation_ids import sdk_operation_id
 from neuronpedia_inference.resilience import (
@@ -303,6 +309,14 @@ def _parse_extra_static_points(raw: str | None) -> list[Address]:
     return [to_address(point) for point in points]
 
 
+def _writable(address: Address) -> bool:
+    """Whether a static write may be declared at ``address``: not at a capture-only point such as the
+    MoE routing (``expert_indices``), which an expert-neuron read needs beside ``expert_act``."""
+    from interp_engine.vllm_capture import STEERABLE_POINTS
+
+    return address.name in STEERABLE_POINTS
+
+
 def _with_extra_points(
     reads: list[Address],
     writes: list[Address],
@@ -327,7 +341,7 @@ def _with_extra_points(
         if str(address) not in read_keys:
             merged_reads.append(address)
             read_keys.add(str(address))
-        if address.name != _ATTN_POINT and str(address) not in write_keys:
+        if address.name != _ATTN_POINT and _writable(address) and str(address) not in write_keys:
             merged_writes.append(address)
             write_keys.add(str(address))
     return merged_reads, merged_writes
@@ -1208,6 +1222,13 @@ async def initialize(
         sae_pinned_host_bytes = (
             measure_pinnable_host_bytes(config.sae_pinned_host_gib) if sae_gpu_budget_bytes > 0 else 0
         )
+        moe_expert_shape = resolve_moe_expert_shape(model, hf_model_id)
+        set_moe_expert_shape(moe_expert_shape, top_k=resolve_moe_top_k(model, hf_model_id))
+        if moe_expert_shape is not None:
+            logger.info(
+                "Mixture-of-experts model: neurons are the routed experts' (%d experts x %d units per layer)",
+                *moe_expert_shape,
+            )
         SAEManager._instance = SAEManager(
             num_layers,
             args.device,
@@ -1215,6 +1236,7 @@ async def initialize(
             sae_pinned_host_bytes=sae_pinned_host_bytes,
             mlp_width=resolve_mlp_width(model, hf_model_id),
             mlp_width_uniform=mlp_width_is_uniform(model, hf_model_id),
+            moe_expert_shape=moe_expert_shape,
         )
         SAEManager._instance.load_saes()
 

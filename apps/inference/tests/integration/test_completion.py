@@ -11,13 +11,13 @@ every time.
 """
 
 import json
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 import numpy as np
 import pytest
 import torch
 from fastapi.testclient import TestClient
-from httpx import Response
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from neuronpedia_inference.schemas import (
@@ -68,6 +68,26 @@ def completion_request(**overrides: Any) -> SteerCompletionRequest:
     }
     settings.update(overrides)
     return SteerCompletionRequest(**settings)
+
+
+class Response(Protocol):
+    """What these tests read off a TestClient response. Starlette's TestClient returns an `httpx`
+    response on some platforms and an `httpx2` one on others (starlette>=1.3, pulled in on Linux by
+    vLLM 0.35), so neither concrete class can be named here."""
+
+    @property
+    def status_code(self) -> int: ...
+
+    @property
+    def text(self) -> str: ...
+
+    @property
+    def content(self) -> bytes: ...
+
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+
+    def json(self) -> Any: ...  # noqa: ANN401
 
 
 def post(client: TestClient, request: SteerCompletionRequest) -> Response:

@@ -32,6 +32,8 @@ routing it through both capture paths and refusing a model whose norms are not R
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator, Mapping
 from typing import Any, NamedTuple, TypedDict, cast
 
 import einops
@@ -152,8 +154,37 @@ def declares_static_taps(model: object) -> bool:
     return not getattr(model, "hooks_available", True)
 
 
-def _resid_aliases(address: Address) -> tuple[Address, ...]:
-    """The other name for the same residual add: ``resid_pre[L]`` IS ``resid_post[L-1]``.
+def resid_pre_restarts(loop: Any, layer: int) -> bool:
+    """True where ``resid_pre[layer]`` is NOT ``resid_post[layer - 1]``.
+
+    That is layer 0 (the embeddings) on every model, and on a looped trunk (Inkling 2) the first
+    visit of every loop pass after the first: passes 2 and up restart from the prelude's state, not
+    from the previous visit's output (``interp_engine.vllm_capture.loop``). ``loop`` is the model's
+    ``LoopPlan`` (``model.loop``), or None on a trunk that does not loop.
+    """
+    if layer <= 0:
+        return True
+    if loop is None or layer >= int(loop.n_visits):
+        return False
+    physical, pass_ = loop.locate(int(layer))
+    return physical == loop.core_start and pass_ > 0
+
+
+def model_loop(model: object | None = None) -> Any:
+    """The loaded model's ``LoopPlan``, or None (no loop, or no model loaded yet)."""
+    if model is None:
+        from neuronpedia_inference.shared import Model
+
+        try:
+            model = Model.get_instance()
+        except (AttributeError, ValueError):
+            return None
+    return getattr(model, "loop", None)
+
+
+def _resid_aliases(address: Address, loop: Any = None) -> tuple[Address, ...]:
+    """The other name for the same residual add: ``resid_pre[L]`` IS ``resid_post[L-1]``, except
+    where ``resid_pre`` restarts (:func:`resid_pre_restarts`).
 
     Mirrors ``resid_stream_aliases`` in the engine's vllm_backend, which is what the refusals
     these two checks pre-empt match against. Copied rather than imported: it is three lines, and
@@ -167,20 +198,20 @@ def _resid_aliases(address: Address) -> tuple[Address, ...]:
     if address.layer is None:
         return (address,)
     layer = int(address.layer)
-    if address.name == "resid_pre" and layer > 0:
+    if address.name == "resid_pre" and not resid_pre_restarts(loop, layer):
         return (address, Address("resid_post", layer - 1))
-    if address.name == "resid_post":
+    if address.name == "resid_post" and not resid_pre_restarts(loop, layer + 1):
         return (address, Address("resid_pre", layer + 1))
     return (address,)
 
 
-def _undeclared_layers(declared: set[str], layers: list[int], point: str) -> list[int]:
+def _undeclared_layers(declared: set[str], layers: list[int], point: str, loop: Any = None) -> list[int]:
     """Which of ``layers`` no alias of ``point`` covers, sorted and deduplicated."""
     return sorted(
         {
             layer
             for layer in layers
-            if not any(str(alias) in declared for alias in _resid_aliases(Address(point, layer)))
+            if not any(str(alias) in declared for alias in _resid_aliases(Address(point, layer), loop))
         }
     )
 
@@ -205,7 +236,7 @@ def _static_layer_miss(
     declared_keys = {str(address) for address in declared}
     if not declared_keys:
         return None
-    missing = _undeclared_layers(declared_keys, layers, point)
+    missing = _undeclared_layers(declared_keys, layers, point, model_loop(model))
     return (missing, sorted(declared_keys)) if missing else None
 
 
@@ -355,8 +386,14 @@ def sae_static_addresses(sae_manager: object) -> tuple[list[Address], list[Addre
         reads.append(attn)
     writes: list[Address] = []
     write_seen: set[str] = set()
+    loop = model_loop()
     for address in reads:
-        mapped = steer_write_for_sae_point(address)
+        if address.name == "resid_pre" and address.layer is not None and int(address.layer) > 0:
+            # A loop restart's resid_pre is its own tensor; the engine's mapping does not know the loop.
+            restarts = resid_pre_restarts(loop, int(address.layer))
+            mapped = address if restarts else steer_write_for_sae_point(address)
+        else:
+            mapped = steer_write_for_sae_point(address)
         if mapped is None or mapped.name not in STEERABLE_POINTS:
             continue
         key = str(mapped)
@@ -480,6 +517,46 @@ def tlens_hook_to_point(hook_name: str) -> Address:
 # 6,646 of the 16,384 fire only in the dashboards' reading.
 
 
+#: The hook name of a ``neurons`` source on a mixture-of-experts model (``SAEManager.setup_neuron_layers``):
+#: layer ``L``'s routed experts' hidden neurons, ``[tokens, n_experts * d_expert]``, neuron
+#: ``expert * d_expert + unit``, zero where the token was not routed to that expert. Not a TransformerLens
+#: name -- TransformerLens hooks each expert's MLP over only its own tokens -- so it is resolved here,
+#: to the engine's ``expert_act.L`` (``[tokens, top_k, d_expert]``, the value before the routing weight)
+#: and ``expert_indices.L`` (which expert each slot is), and laid out flat after the capture.
+EXPERT_NEURON_HOOK = "blocks.{layer}.mlp.hook_expert_act"
+_EXPERT_NEURON_HOOK = re.compile(r"^blocks\.(\d+)\.mlp\.hook_expert_act$")
+
+#: ``n_experts`` of this pod's model, set at startup when it is a mixture-of-experts model
+#: (:func:`set_moe_expert_shape`); the flat layout needs it, and a capture carries only ``d_expert``.
+_MOE_EXPERTS: list[int] = []
+#: Routed experts per token, beside it, when the config says: what a capture of ``expert_act`` holds.
+_MOE_TOP_K: list[int] = []
+
+
+def set_moe_expert_shape(shape: tuple[int, int] | None, top_k: int | None = None) -> None:
+    """Record this pod's ``(n_experts, d_expert)``, or None on a dense model, and its routed top-k."""
+    _MOE_EXPERTS[:] = [] if shape is None else [int(shape[0])]
+    _MOE_TOP_K[:] = [] if shape is None or not top_k else [int(top_k)]
+
+
+def expert_capture_width(hook_name: str, dense_width: int) -> int:
+    """Values per token that capturing ``hook_name`` holds before it is laid out flat.
+
+    An :data:`EXPERT_NEURON_HOOK` is captured as ``[top_k, d_expert]`` (plus the expert ids), not
+    the flat ``n_experts * d_expert`` it becomes, so when the pod knows its top-k that is the width.
+    Anything else, or an MoE pod whose top-k is unknown, is ``dense_width``.
+    """
+    if expert_neuron_layer(hook_name) is None or not _MOE_EXPERTS or not _MOE_TOP_K:
+        return dense_width
+    return dense_width // _MOE_EXPERTS[0] * _MOE_TOP_K[0]
+
+
+def expert_neuron_layer(hook_name: str) -> int | None:
+    """The layer of an :data:`EXPERT_NEURON_HOOK`, or None for any other hook."""
+    match = _EXPERT_NEURON_HOOK.match(hook_name)
+    return int(match.group(1)) if match else None
+
+
 class _CapturePoint(NamedTuple):
     """One requested hook name: where to capture, and what is still owed afterwards."""
 
@@ -488,12 +565,57 @@ class _CapturePoint(NamedTuple):
     # True for a `ln{1,2}.hook_normalized`, where `address` is the norm's input rather than the
     # tensor the caller asked for, so the normalization still has to be applied.
     normalize: bool
+    # For an `EXPERT_NEURON_HOOK`: the routing captured beside `address` (`expert_act`), which lays
+    # each slot's neurons out at its expert's columns.
+    routing: Address | None = None
+
+
+def _addresses(points: list[_CapturePoint]) -> list[Address]:
+    """Every engine point ``points`` capture, routing included, deduplicated in order."""
+    out: list[Address] = []
+    for point in points:
+        for address in (point.address, point.routing):
+            if address is not None and address not in out:
+                out.append(address)
+    return out
+
+
+def _dense_experts(acts: torch.Tensor, indices: torch.Tensor) -> torch.Tensor:
+    """``[..., top_k, d_expert]`` activations and ``[..., top_k]`` expert ids -> ``[..., n_experts * d_expert]``."""
+    if not _MOE_EXPERTS:
+        raise UnmappedHook("expert neurons were asked for on a pod that has not recorded its expert count")
+    n_experts = _MOE_EXPERTS[0]
+    lead, (k, d) = acts.shape[:-2], acts.shape[-2:]
+    flat_acts = acts.reshape(-1, k, d)
+    flat_ids = indices.reshape(-1, k).to(device=acts.device, dtype=torch.long)
+    rows = flat_acts.shape[0]
+    dense = torch.zeros(rows, n_experts, d, dtype=acts.dtype, device=acts.device)
+    valid = flat_ids >= 0
+    row_ids = torch.arange(rows, device=acts.device).unsqueeze(-1).expand(rows, k)
+    dense[row_ids[valid], flat_ids[valid]] = flat_acts[valid]
+    return dense.reshape(*lead, n_experts * d)
+
+
+def dense_expert_rows(acts: torch.Tensor, indices: torch.Tensor) -> torch.Tensor:
+    """``[rows, top_k, d_expert]`` and ``[rows, top_k]`` -> ``[rows, n_experts * d_expert]``, as a capture is read."""
+    return _dense_experts(acts, indices)
 
 
 def _capture_points(hook_names: list[str]) -> list[_CapturePoint]:
     """Resolve each SAE hook name to a point this engine can capture."""
     points: list[_CapturePoint] = []
     for hook in hook_names:
+        expert_layer = expert_neuron_layer(hook)
+        if expert_layer is not None:
+            points.append(
+                _CapturePoint(
+                    hook,
+                    Address("expert_act", expert_layer),
+                    normalize=False,
+                    routing=Address("expert_indices", expert_layer),
+                )
+            )
+            continue
         normalized_input = tlens_normalized_hook(hook)
         if normalized_input is None:
             points.append(_CapturePoint(hook, tlens_hook_to_point(hook), normalize=False))
@@ -547,7 +669,14 @@ def _rms_norm_eps(model: object) -> float:
     return eps
 
 
-def _finish(point: _CapturePoint, tensor: torch.Tensor, model: object) -> torch.Tensor:
+def _finish(point: _CapturePoint, raw: Any, model: object, *, batched: bool = False) -> torch.Tensor:
+    """The tensor ``point.hook`` names, from ``raw`` (``{address: tensor}``) captured over ``_addresses``."""
+    tensor = raw[point.address]
+    if point.routing is not None:
+        indices = raw[point.routing]
+        return _dense_experts(tensor.unsqueeze(0) if batched else tensor, indices.unsqueeze(0) if batched else indices)
+    if batched:
+        tensor = tensor.unsqueeze(0)
     return pre_gain_normalized(tensor, _rms_norm_eps(model)) if point.normalize else tensor
 
 
@@ -569,7 +698,44 @@ async def _capture_one(
         resid = await cast(Any, model).capture_resid_post(token_ids, layers)
         return {p.address: resid[layer] for p, layer in zip(points, layers, strict=True)}
     _assert_points_served(model, points)
-    return await model.capture(token_ids, [point.address for point in points])
+    return await model.capture(token_ids, _addresses(points))
+
+
+class LazyCaptureCache(Mapping[str, torch.Tensor]):
+    """A capture whose tensors are finished (expert neurons laid out flat) when they are read.
+
+    The flat layout of one expert-neuron visit is ``n_experts / top_k`` times its capture (16x on
+    Inkling 2), so finishing every selected visit up front held all of them at once: 48 visits of
+    Inkling 2 at 4096 tokens is ~58 GB. Read one hook, use it, drop it, and only that one is ever
+    laid out. Nothing is memoized, so each read finishes again: read a hook once.
+    """
+
+    def __init__(self, points: list[_CapturePoint], raw: Any, model: object, *, batched: bool) -> None:
+        self._points = {point.hook: point for point in points}
+        self._raw = raw
+        self._model = model
+        self._batched = batched
+
+    def __getitem__(self, hook: str) -> torch.Tensor:
+        return _finish(self._points[hook], self._raw, self._model, batched=self._batched)
+
+    def expert_parts(self, hook: str) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """``hook``'s routed capture, ``([seq, top_k, d_expert], [seq, top_k])``; None if not an expert hook.
+
+        What :meth:`__getitem__` lays out flat, before it is: a reader that only needs a few
+        neurons, or a reduction over tokens, can work from this at ``top_k / n_experts`` the size.
+        """
+        point = self._points[hook]
+        if point.routing is None:
+            return None
+        acts, ids = self._raw[point.address], self._raw[point.routing]
+        return (acts, ids) if self._batched else (acts[0], ids[0])
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._points)
+
+    def __len__(self) -> int:
+        return len(self._points)
 
 
 async def capture_cache_async(
@@ -581,13 +747,18 @@ async def capture_cache_async(
     protocol's ``capture`` (see :func:`_capture_one`). The returned dict matches exactly what the
     existing ``process_*_activations`` helpers consume, so endpoints stay backend-agnostic.
     """
+    return dict(await capture_cache_lazy_async(model, tokens, hook_names))
+
+
+async def capture_cache_lazy_async(model: InterpModel, tokens: torch.Tensor, hook_names: list[str]) -> LazyCaptureCache:
+    """:func:`capture_cache_async`, finished per hook on read, for a caller that reads one at a time."""
     points = _capture_points(hook_names)
     if isinstance(model, EagerModel):
-        cache = run_with_cache(model, _as_batched(tokens), [point.address for point in points])
-        return {point.hook: _finish(point, cache[point.address], model) for point in points}
-
+        return LazyCaptureCache(
+            points, run_with_cache(model, _as_batched(tokens), _addresses(points)), model, batched=False
+        )
     raw = await _capture_one(model, _as_batched(tokens)[0].tolist(), points)
-    return {point.hook: _finish(point, raw[point.address].unsqueeze(0), model) for point in points}
+    return LazyCaptureCache(points, raw, model, batched=True)
 
 
 async def capture_activation_async(model: InterpModel, tokens: torch.Tensor, hook_name: str) -> torch.Tensor:
@@ -608,7 +779,7 @@ async def project_vector_async(
     point = _capture_points([hook_name])[0]
     token_ids = _as_batched(tokens)[0].tolist()
     direction = vector.reshape(1, -1)
-    if point.normalize or _points_use_native_resid(model, [point]):
+    if point.normalize or point.routing is not None or _points_use_native_resid(model, [point]):
         rows = (await capture_activation_async(model, tokens, hook_name))[0]
         return apply_directions(rows, direction)[:, 0]
     _assert_points_served(model, [point])
@@ -630,8 +801,8 @@ async def capture_padded_cache_async(
     """
     points = _capture_points(hook_names)
     if isinstance(model, EagerModel):
-        cache = run_with_cache(model, padded_tokens, [point.address for point in points])
-        return {point.hook: _finish(point, cache[point.address], model) for point in points}
+        cache = run_with_cache(model, padded_tokens, _addresses(points))
+        return {point.hook: _finish(point, cache, model) for point in points}
 
     batch, max_len = int(padded_tokens.shape[0]), int(padded_tokens.shape[1])
     per_prompt = [
@@ -639,6 +810,13 @@ async def capture_padded_cache_async(
     ]
     out: dict[str, torch.Tensor] = {}
     for point in points:
+        if point.routing is not None:
+            rows = [_finish(point, per_prompt[i], model) for i in range(batch)]
+            t = torch.zeros(batch, max_len, rows[0].shape[-1], dtype=rows[0].dtype)
+            for i, row in enumerate(rows):
+                t[i, : row.shape[0]] = row
+            out[point.hook] = t
+            continue
         sample = per_prompt[0][point.address]
         t = torch.zeros(batch, max_len, sample.shape[-1], dtype=sample.dtype)
         for i in range(batch):
@@ -646,7 +824,7 @@ async def capture_padded_cache_async(
             t[i, : cap.shape[0]] = cap
         # Normalized after the scatter, not before: the padded rows are zeros, and a norm of a
         # zero row is 0/sqrt(eps) = 0, so they stay the pads the callers slice away.
-        out[point.hook] = _finish(point, t, model)
+        out[point.hook] = _finish(point, {point.address: t}, model)
     return out
 
 

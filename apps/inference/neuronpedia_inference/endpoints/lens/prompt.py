@@ -501,7 +501,9 @@ def _chat_template_kwargs(tok, request: LensPromptRequest) -> dict:
     arguments (and therefore identical token ids/positions).
     """
     # gpt-oss (harmony) has no on/off thinking switch — it uses `reasoning_effort`
-    # (low/medium/high). Map our boolean onto low/high, only where it is read.
+    # (low/medium/high). Map our boolean onto low/high, only where it is read. A template
+    # whose effort levels include "none" (Inkling) gets that instead of "low", which still
+    # thinks at some length.
     accepted = tok.accepted_template_kwargs(("enable_thinking", "preserve_thinking", "reasoning_effort"))
     kwargs: dict = {}
     if "enable_thinking" in accepted:
@@ -509,11 +511,33 @@ def _chat_template_kwargs(tok, request: LensPromptRequest) -> dict:
     if "preserve_thinking" in accepted:
         kwargs["preserve_thinking"] = request.preserve_thinking
     if "reasoning_effort" in accepted:
-        kwargs["reasoning_effort"] = "high" if request.enable_thinking else "low"
+        off = "none" if _has_no_effort_level(tok) else "low"
+        kwargs["reasoning_effort"] = "high" if request.enable_thinking else off
     # The route refuses tools for a renderer that does not read them, so here they always go in.
     if request.tools:
         kwargs["tools"] = request.tools
     return kwargs
+
+
+def _has_no_effort_level(tok) -> bool:
+    """Whether the template's ``reasoning_effort`` levels include ``"none"`` (Inkling's do)."""
+    source = getattr(getattr(tok, "tokenizer", None), "chat_template", None) or ""
+    return '"none"' in source
+
+
+def _opens_answer_without_thinking(tok, request: LensPromptRequest) -> bool:
+    """Whether thinking off has to be done by opening the answer turn ourselves.
+
+    A template with an on/off switch (``enable_thinking``) turns thinking off by itself. One that
+    reads only an effort, and offers ``"none"`` (Inkling), still reasons at that effort: the model
+    writes a thinking message before its answer. So with thinking off, the reply is opened as the
+    answer, the way the template renders an assistant turn with content, by sending an empty
+    assistant turn as a prefill. Harmony (gpt-oss) reads an effort too, but has no ``"none"``.
+    """
+    if request.enable_thinking:
+        return False
+    accepted = tok.accepted_template_kwargs(("enable_thinking", "reasoning_effort"))
+    return "reasoning_effort" in accepted and "enable_thinking" not in accepted and _has_no_effort_level(tok)
 
 
 def _template_message(m: LensChatMessage) -> dict[str, Any]:
@@ -542,9 +566,15 @@ def _chat_args(tok, request: LensPromptRequest) -> tuple[list[dict[str, Any]], b
 
     A final assistant turn with tool calls is rendered closed instead: transformers keeps a turn
     open by cutting the render at the end of its content, which would cut off the calls.
+
+    With thinking off, a template that cannot switch thinking off gets an empty assistant turn as
+    that prefill (see ``_opens_answer_without_thinking``), unless the request brings its own.
     """
     messages = [_template_message(m) for m in (request.chat or [])]
     ends_with_assistant = len(messages) > 0 and messages[-1]["role"] == "assistant"
+    if not ends_with_assistant and messages and _opens_answer_without_thinking(tok, request):
+        messages.append({"role": "assistant", "content": ""})
+        ends_with_assistant = True
     is_prefill = ends_with_assistant and not messages[-1].get("tool_calls")
     return (
         messages,
@@ -1032,7 +1062,9 @@ async def _build_messages(
     # are None when there is no chat context (raw-text / reproduction requests),
     # in which case the frontend renders the tokens plainly.
     prompt_spans, is_prefill = compute_prompt_spans(model, request, prompt_token_ids)
-    gen_message_index = (len(request.chat) - 1) if (is_prefill and request.chat) else None
+    # The prefilled turn is the last rendered message, which can be one the server added (the
+    # answer opener of a template that cannot switch thinking off), so count what was rendered.
+    gen_message_index = (len(_chat_args(model.tok, request)[0]) - 1) if (is_prefill and request.chat) else None
     # ``for_prompt`` reads the prompt's trailing scaffold so a thinking-enabled template (which
     # ends on a dangling <think>) has its generated reasoning channelled correctly.
     gen_tracker = GeneratedTurnSpans.for_prompt(

@@ -380,6 +380,8 @@ def extra_saes_directory_rows(saelens_df: pd.DataFrame, path: Path = EXTRA_SAES_
                     "sae_lens_id": sae["path"],
                     "bos_token": entry.get("bos_token"),
                     "hf_model": entry["model"],
+                    # Optional: the hook the SAE actually reads, when the cfg.json on HF names it wrongly.
+                    "hook_name_override": sae.get("hook_name"),
                 }
             )
     return rows

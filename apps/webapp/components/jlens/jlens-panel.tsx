@@ -17,12 +17,17 @@ export const START_LAYER_FRACTION = 2;
 export default function JlensPanel({
   modelId,
   inferenceAvailable = true,
+  instruct,
 }: {
   modelId: string;
   inferenceAvailable?: boolean;
+  // The page's own read of the model's flag, for a model the global catalog leaves out (a
+  // private one, for a visitor who is not its owner or an admin).
+  instruct?: boolean;
 }) {
   const { globalModels } = useGlobalContext();
-  const isInstruct = !!globalModels[modelId]?.instruct;
+  const catalogModel = globalModels[modelId];
+  const isInstruct = catalogModel ? !!catalogModel.instruct : !!instruct;
 
   return (
     <ChineseTranslationsProvider>

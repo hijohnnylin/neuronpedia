@@ -10,6 +10,7 @@ from neuronpedia_inference.config import (
     get_saelens_neuronpedia_directory_df,
     resolve_saelens_model_id,
 )
+from neuronpedia_inference.engine_adapter import EXPERT_NEURON_HOOK
 from neuronpedia_inference.sae_cache import sae_cache
 from neuronpedia_inference.saes.saelens import SaeLensSAE  # type: ignore
 
@@ -46,6 +47,7 @@ class SAEManager:
         sae_pinned_host_bytes: int = 0,
         mlp_width: int | None = None,
         mlp_width_uniform: bool = True,
+        moe_expert_shape: tuple[int, int] | None = None,
     ):
         self.config = Config.get_instance()
         self.num_layers = num_layers
@@ -53,6 +55,12 @@ class SAEManager:
         self.mlp_width = mlp_width
         # False when layers differ in width, so a one-hot of mlp_width does not fit every layer.
         self.mlp_width_uniform = mlp_width_uniform
+        # (n_experts, d_expert) on a mixture-of-experts model, whose `neurons` are its routed experts'
+        # (`engine_adapter.EXPERT_NEURON_HOOK`): n_experts * d_expert of them per layer.
+        self.moe_expert_shape = moe_expert_shape
+        if moe_expert_shape is not None:
+            self.mlp_width = moe_expert_shape[0] * moe_expert_shape[1]
+            self.mlp_width_uniform = True
         self.device = device
         self.max_loaded_saes = self.config.max_loaded_saes
 
@@ -170,6 +178,16 @@ class SAEManager:
             dtype=self.config.sae_dtype,
         )
 
+        if "hook_name_override" in directory_df:
+            row = directory_df.loc[
+                (directory_df["release"] == sae_lens_release) & (directory_df["sae_lens_id"] == sae_lens_id)
+            ]
+            override = row["hook_name_override"].iloc[0] if len(row) else None
+            if isinstance(override, str) and override:
+                logger.info(f"SAE {sae_id}: hook {hook_name} -> {override} (extra_saes.yaml hook_name)")
+                hook_name = override
+                loaded_sae.cfg.metadata.hook_name = override
+
         nbytes = sae_cache.register(sae_id, loaded_sae) if self.paging_enabled else 0
 
         self.sae_data[sae_id] = {
@@ -282,7 +300,11 @@ class SAEManager:
                 "dfa_enabled": False,
                 "transcoder": False,
                 "type": SAE_TYPE.NEURONS,
-                "hook": f"blocks.{layer_str}.mlp.hook_post",
+                "hook": (
+                    EXPERT_NEURON_HOOK.format(layer=layer_str)
+                    if self.moe_expert_shape is not None
+                    else f"blocks.{layer_str}.mlp.hook_post"
+                ),
                 # The memory-cost estimate reads these. The capture is d_mlp wide, not d_model.
                 "d_sae": self.mlp_width,
                 "d_in": self.mlp_width,

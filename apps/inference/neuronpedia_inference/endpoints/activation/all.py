@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Mapping
 from typing import Protocol
 
 import torch
@@ -12,8 +13,10 @@ from neuronpedia_inference.engine_adapter import (
     BackendUnsupported,
     DfaInputs,
     DfaResult,
-    capture_cache_async,
+    LazyCaptureCache,
+    capture_cache_lazy_async,
     capture_dfa_inputs,
+    dense_expert_rows,
     dfa_from_v_and_probs,
 )
 from neuronpedia_inference.inference_utils.neuron_act_range import (
@@ -22,7 +25,8 @@ from neuronpedia_inference.inference_utils.neuron_act_range import (
     neuron_rarity,
 )
 from neuronpedia_inference.inference_utils.token_limit import raise_if_over_token_limit
-from neuronpedia_inference.memory_cost import activation_all_cost
+from neuronpedia_inference.memory_cost import EXPERT_TOKEN_CHUNK as _EXPERT_TOKEN_CHUNK
+from neuronpedia_inference.memory_cost import activation_all_cost, capture_groups
 from neuronpedia_inference.sae_manager import SAEManager
 from neuronpedia_inference.schemas import (
     ActivationAllFeature,
@@ -185,13 +189,21 @@ class ActivationProcessor:
         if bos_token and not request.prompt.startswith(bos_token):
             request.prompt = bos_token + request.prompt
 
-        tokens, str_tokens, cache = await self._tokenize_and_get_cache(request.prompt, prepend_bos, request)
+        tokens, str_tokens = self._tokenize(request.prompt, prepend_bos, request)
 
         request = request.model_copy(
             update={"sort_by_token_indexes": resolve_sort_indexes(request.sort_by_token_indexes, len(str_tokens))}
         )
 
-        sorted_activations = self._stream_top_activations(request, cache, str_tokens)
+        # Capture the sources a group at a time (capture_groups) and fold each group into the running
+        # top-K as it lands, so neither the capture nor the laid-out activations of every source are
+        # ever held at once.
+        top_rows: torch.Tensor | None = None
+        for group in capture_groups(list(request.selected_sources), len(str_tokens)):
+            cache = await self._capture(tokens, group)
+            top_rows = self._reduce_sources(request, cache, group, top_rows)
+            del cache
+        sorted_activations = [] if top_rows is None else top_rows.tolist()
         feature_activations = await self._format_result_and_calculate_dfa(sorted_activations, model, tokens, request)
 
         # The schema's optional `counts` (a [layer, token] histogram) is intentionally left
@@ -207,8 +219,18 @@ class ActivationProcessor:
         text: str,
         prepend_bos: bool,
         request: ActivationAllRequest,
-    ) -> tuple[torch.Tensor, list[str], dict[str, torch.Tensor]]:
-        """Process input text and return tokens, string tokens, and per-source-hook cache."""
+    ) -> tuple[torch.Tensor, list[str], LazyCaptureCache]:
+        """Process input text and return tokens, string tokens, and every selected source's capture."""
+        tokens, str_tokens = self._tokenize(text, prepend_bos, request)
+        return tokens, str_tokens, await self._capture(tokens, list(request.selected_sources))
+
+    def _tokenize(
+        self,
+        text: str,
+        prepend_bos: bool,
+        request: ActivationAllRequest,
+    ) -> tuple[torch.Tensor, list[str]]:
+        """Tokens and string tokens of ``text``, refused over the activation token limit."""
         model = Model.get_instance()
         config = Config.get_instance()
         sae_manager = SAEManager.get_instance()
@@ -229,16 +251,21 @@ class ActivationProcessor:
         # one at a time.
         for source in request.selected_sources:
             sae_manager.ensure_source(source)
+        return tokens, str_tokens
 
-        # Capture only the hook points the selected sources need (backend-aware).
-        hook_names = list(dict.fromkeys(sae_manager.get_sae_hook(s) for s in request.selected_sources))
-        cache = await capture_cache_async(model, tokens, hook_names)
-        return tokens, str_tokens, cache
+    async def _capture(self, tokens: torch.Tensor, sources: list[str]) -> LazyCaptureCache:
+        """One forward capturing the hooks ``sources`` read (backend-aware), finished on read."""
+        model = Model.get_instance()
+        sae_manager = SAEManager.get_instance()
+        hook_names = list(dict.fromkeys(sae_manager.get_sae_hook(s) for s in sources))
+        # Lazily: each source's hook is finished when the loop below reads it, so only one
+        # expert-neuron visit is ever laid out flat (see LazyCaptureCache).
+        return await capture_cache_lazy_async(model, tokens, hook_names)
 
     def _stream_top_activations(
         self,
         request: ActivationTopKRequest,
-        cache: dict[str, torch.Tensor],
+        cache: Mapping[str, torch.Tensor],
         str_tokens: list[str],
     ) -> list[list[float]]:
         """Reduce the selected sources to the global top-K, one source at a time.
@@ -251,6 +278,19 @@ class ActivationProcessor:
         sources at 550 tokens, against roughly 2.4 GiB of real headroom outside the vLLM
         pool.
         """
+        top_rows = self._reduce_sources(request, cache, list(request.selected_sources), None)
+        if top_rows is None:
+            return []
+        return top_rows.tolist()
+
+    def _reduce_sources(
+        self,
+        request: ActivationTopKRequest,
+        cache: Mapping[str, torch.Tensor],
+        sources: list[str],
+        top_rows: torch.Tensor | None,
+    ) -> torch.Tensor | None:
+        """Fold ``sources`` (all captured in ``cache``) into the running top-K ``top_rows``."""
         sae_manager = SAEManager.get_instance()
         # OpenAPI default is 25; treat an explicit null the same way.
         num_results = min(
@@ -262,11 +302,22 @@ class ActivationProcessor:
         # With no BOS token (Qwen3), position 0 is a real token, so keep it.
         drop_bos = request.ignore_bos and model.default_prepend_bos and bool(model.tokenizer.bos_token)
 
-        top_rows: torch.Tensor | None = None
-        for selected_source in request.selected_sources:
+        for selected_source in sources:
             layer_num = self._get_layer_num(selected_source)
             hook_name = sae_manager.get_sae_hook(selected_source)
             sae_type = sae_manager.get_sae_type(selected_source)
+
+            # The batch endpoint hands in a plain dict of already-sliced tensors, which has no routed parts.
+            expert_parts = (
+                cache.expert_parts(hook_name) if sae_type == "neurons" and isinstance(cache, LazyCaptureCache) else None
+            )
+            if expert_parts is not None:
+                candidates = self._expert_source_top_rows(
+                    expert_parts, layer_num, request, num_results, drop_bos=drop_bos
+                )
+                top_rows = self._merge_top_rows(top_rows, candidates, request, num_results)
+                del expert_parts, candidates
+                continue
 
             activations_by_index = self._get_activations_by_index(sae_type, selected_source, cache, hook_name)
 
@@ -280,9 +331,7 @@ class ActivationProcessor:
             # caching allocator then reuses the same block, which is the whole point.
             del activations_by_index, candidates
 
-        if top_rows is None:
-            return []
-        return top_rows.tolist()
+        return top_rows
 
     def _source_top_rows(
         self,
@@ -353,6 +402,88 @@ class ActivationProcessor:
             dim=1,
         )
 
+    def _expert_source_top_rows(
+        self,
+        expert_parts: tuple[torch.Tensor, torch.Tensor],
+        layer_num: int,
+        request: ActivationTopKRequest,
+        num_results: int,
+        *,
+        drop_bos: bool,
+    ) -> torch.Tensor:
+        """:meth:`_source_top_rows` of an expert-neuron visit, from its routed capture.
+
+        The same rows, bit for bit, without ever holding the visit at full width: a token's
+        unrouted experts are exact zeros in the flat layout, so it is laid out on the GPU
+        ``_EXPERT_TOKEN_CHUNK`` tokens at a time, which is all a max or a min over tokens needs.
+        Only the ``num_results`` chosen neurons are then read over every token. A sum over sort
+        tokens is taken over all of them at once, as the flat path sums them, so its rounding is
+        the same.
+        """
+        device = Config.get_instance().device
+        acts, ids = (t.to(device) for t in expert_parts)
+        if drop_bos:
+            acts = acts.clone()
+            acts[0] = 0
+        n_tokens = int(acts.shape[0])
+
+        def token_rows(positions: torch.Tensor | slice) -> torch.Tensor:
+            return dense_expert_rows(acts[positions], ids[positions])
+
+        chunks = [slice(start, start + _EXPERT_TOKEN_CHUNK) for start in range(0, n_tokens, _EXPERT_TOKEN_CHUNK)]
+        sum_values: torch.Tensor | None = None
+        if request.sort_by_token_indexes:
+            out_of_range = [i for i in request.sort_by_token_indexes if i < 0 or i >= n_tokens]
+            if out_of_range:
+                raise ValueError(
+                    f"Sort by token indexes {out_of_range} are out of range for the captured "
+                    f"activations, which cover only {n_tokens} token position(s)."
+                )
+            sort_acts = token_rows(torch.tensor(request.sort_by_token_indexes, device=device)).T
+            sum_values = sort_acts.sum(dim=1)
+            highest, lowest = sort_acts.max(dim=1).values, sort_acts.min(dim=1).values
+            sort_key = sum_values
+            del sort_acts
+        else:
+            highest = lowest = None
+            for chunk in chunks:
+                rows = token_rows(chunk)
+                top, bottom = rows.max(dim=0).values, rows.min(dim=0).values
+                highest = top if highest is None else torch.maximum(highest, top)
+                lowest = bottom if lowest is None else torch.minimum(lowest, bottom)
+                del rows
+            assert highest is not None and lowest is not None
+            sort_key = highest
+
+        ranked_by_lowest = torch.zeros_like(highest)
+        if request.rank_by_percentile:
+            sort_key, low_is_rarer = neuron_rarity(
+                Config.get_instance().neuron_act_range_path, layer_num, highest, lowest
+            )
+            ranked_by_lowest = low_is_rarer.to(highest.dtype)
+
+        keep = min(num_results, int(sort_key.shape[0]))
+        _, order = torch.sort(sort_key.to(torch.float32), descending=True, stable=True)
+        order = order[:keep]
+
+        # The chosen neurons over every token: [keep, n_tokens].
+        chosen = torch.cat([token_rows(chunk)[:, order] for chunk in chunks], dim=0).T
+        max_values, max_indices = torch.max(chosen, dim=1)
+        chosen_sums = sum_values[order] if sum_values is not None else torch.zeros_like(max_values)
+        return torch.cat(
+            (
+                torch.full((keep, 1), layer_num, dtype=torch.float32, device=device),
+                order.unsqueeze(1).to(torch.float32),
+                max_values.unsqueeze(1).to(torch.float32),
+                max_indices.unsqueeze(1).to(torch.float32),
+                chosen_sums.unsqueeze(1).to(torch.float32),
+                sort_key[order].unsqueeze(1).to(torch.float32),
+                ranked_by_lowest[order].unsqueeze(1).to(torch.float32),
+                chosen.to(torch.float32),
+            ),
+            dim=1,
+        )
+
     def _merge_top_rows(
         self,
         top_rows: torch.Tensor | None,
@@ -376,7 +507,7 @@ class ActivationProcessor:
         self,
         sae_type: str,
         selected_source: str,
-        cache: dict[str, torch.Tensor],
+        cache: Mapping[str, torch.Tensor],
         hook_name: str,
     ) -> torch.Tensor:
         """Get activations by index for a specific layer and SAE type."""

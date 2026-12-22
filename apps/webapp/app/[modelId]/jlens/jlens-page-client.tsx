@@ -53,10 +53,13 @@ export default function JlensPageClient({
   modelId,
   share = null,
   inferenceAvailable = true,
+  instruct,
 }: {
   modelId: string;
   share?: JlensShareData | null;
   inferenceAvailable?: boolean;
+  // The page model's `instruct` flag, read on the server (see JlensPanel).
+  instruct?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -361,7 +364,12 @@ export default function JlensPageClient({
                   onNavigate={navigate}
                 />
               ) : (
-                <JlensPanel key={activeModelId} modelId={activeModelId} inferenceAvailable={activeInferenceAvailable} />
+                <JlensPanel
+                  key={activeModelId}
+                  modelId={activeModelId}
+                  inferenceAvailable={activeInferenceAvailable}
+                  instruct={activeModelId === modelId ? instruct : undefined}
+                />
               )}
             </div>
           </div>

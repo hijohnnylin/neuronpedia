@@ -101,6 +101,7 @@ def test_vectors_that_fit_their_hooks_pass() -> None:
             _vector("blocks.2.hook_resid_post", [0.0] * 4),
             _vector("blocks.1.attn.hook_z", [0.0] * 6),
             _vector("blocks.3.mlp.hook_post", [0.0] * 5),
+            _vector("blocks.3.mlp.hook_in", [0.0] * 4),
             _vector("ln_final.hook_normalized", [0.0]),
         ]
     )
@@ -113,6 +114,7 @@ def test_vectors_that_fit_their_hooks_pass() -> None:
         ("blocks.2.hook_resid_post", 3, 4),
         ("blocks.1.attn.hook_z", 4, 6),
         ("blocks.3.mlp.hook_post", 4, 5),
+        ("blocks.3.mlp.hook_in", 5, 4),
     ],
 )
 def test_a_vector_of_the_wrong_width_is_refused(hook: str, length: int, needed: int) -> None:

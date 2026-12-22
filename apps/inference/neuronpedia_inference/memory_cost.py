@@ -28,6 +28,7 @@ import logging
 from collections.abc import Sequence
 
 from neuronpedia_inference.config import Config
+from neuronpedia_inference.engine_adapter import expert_capture_width, expert_neuron_layer
 from neuronpedia_inference.sae_manager import SAEManager
 
 logger = logging.getLogger(__name__)
@@ -220,14 +221,111 @@ def _capture_bytes(sources: list[str], n_tokens: int, batch: int = 1) -> int:
             hook = manager.get_sae_hook(source)
         except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
             hook = source
-        widths_by_hook[hook] = max(widths_by_hook.get(hook, 0), manager.get_d_in(source) or _FALLBACK_D_IN)
+        width = expert_capture_width(hook, manager.get_d_in(source) or _FALLBACK_D_IN)
+        widths_by_hook[hook] = max(widths_by_hook.get(hook, 0), width)
     return batch * n_tokens * sum(widths_by_hook.values()) * _model_dtype_bytes()
+
+
+def _single_source_encode_width(sources: list[str]) -> int:
+    """The encode width for a one-source read: none for a `neurons` source, which reads its one
+    neuron straight out of the captured hook, and the widest d_sae otherwise.
+
+    The d_sae fallback is sized for an unknown SAE, so charging it to a neuron read made a long
+    prompt on a neuron page look several GiB too large and refused it."""
+    manager = SAEManager.get_instance()
+    if sources and all(manager.get_sae_type(s) == "neurons" for s in sources):
+        return 0
+    return _widest_source_dims(sources)[0]
+
+
+# One capture forward may hold at most this much of the selected sources' activations; past it the
+# sources are captured in several forwards (see capture_groups). The capture lands on the device
+# that runs the forward -- the vLLM worker's, which is outside its KV pool -- before it is copied
+# out, so on a whole-set search of a wide MoE (48 visits of Inkling 2 at 4096 tokens: ~3.6 GB of
+# expert activations) capturing everything in one forward does not fit. Each group is a forward,
+# but a forward costs little next to moving the capture out of the worker: 2 GiB groups were no
+# faster on Inkling 2 and held twice the host memory.
+CAPTURE_GROUP_BYTES = 1024**3
+
+# Tokens of an expert-neuron visit laid out at full width at once when it is ranked: 256 x 147,456
+# bf16 is 75 MB on Inkling 2. See ActivationProcessor._expert_source_top_rows.
+EXPERT_TOKEN_CHUNK = 256
+
+
+def _hook_capture_bytes(source: str, n_tokens: int) -> int:
+    manager = SAEManager.get_instance()
+    try:
+        hook = manager.get_sae_hook(source)
+    except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
+        hook = source
+    return n_tokens * expert_capture_width(hook, manager.get_d_in(source) or _FALLBACK_D_IN) * _model_dtype_bytes()
+
+
+def capture_groups(sources: list[str], n_tokens: int) -> list[list[str]]:
+    """``sources`` in order, cut into runs whose distinct hooks capture at most CAPTURE_GROUP_BYTES.
+
+    A source whose hook alone is over the cap is a group of its own. Sources sharing a hook stay in
+    the run that captures it.
+    """
+    manager = SAEManager.get_instance()
+    groups: list[list[str]] = []
+    hooks: set[str] = set()
+    used = 0
+    for source in sources:
+        try:
+            hook = manager.get_sae_hook(source)
+        except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
+            hook = source
+        cost = 0 if hook in hooks else _hook_capture_bytes(source, n_tokens)
+        if groups and used + cost > CAPTURE_GROUP_BYTES and hook not in hooks:
+            groups.append([])
+            hooks, used = set(), 0
+        if not groups:
+            groups.append([])
+        groups[-1].append(source)
+        if hook not in hooks:
+            hooks.add(hook)
+            used += cost
+    return groups
+
+
+def _largest_group_capture_bytes(sources: list[str], n_tokens: int) -> int:
+    return max((_capture_bytes(group, n_tokens) for group in capture_groups(sources, n_tokens)), default=0)
 
 
 def _encode_bytes(d_sae: int, n_tokens: int) -> int:
     """One source's encode. Doubled: the [n_tokens, d_sae] output plus the transient the
     activation function and the top-K row gather need alongside it."""
     return 2 * d_sae * n_tokens * _sae_dtype_bytes()
+
+
+def _routed_expert_visit_bytes(sources: list[str], n_tokens: int) -> int | None:
+    """Device memory to rank one expert-neuron visit from its routed capture; None unless every source is one.
+
+    ``ActivationProcessor._expert_source_top_rows``: the routed capture on the device and a copy
+    of it (a dropped BOS), its expert ids, an ``EXPERT_TOKEN_CHUNK``-token slice laid out flat with
+    its max and min, and the per-neuron keys in float32.
+    """
+    manager = SAEManager.get_instance()
+    if not sources or any(manager.get_sae_type(s) != "neurons" for s in sources):
+        return None
+    peak = 0
+    for source in sources:
+        hook = manager.get_sae_hook(source)
+        width = manager.get_d_in(source) or _FALLBACK_D_IN
+        routed = expert_capture_width(hook, width)
+        if expert_neuron_layer(hook) is None or routed == width:
+            return None
+        dtype = _model_dtype_bytes()
+        chunk = min(n_tokens, EXPERT_TOKEN_CHUNK)
+        peak = max(
+            peak,
+            2 * n_tokens * routed * dtype  # the capture on the device, and its copy
+            + n_tokens * 64 * 8  # expert ids as int64 (top_k is at most 64)
+            + 3 * chunk * width * dtype  # a flat slice, and its scatter's index temporaries
+            + 8 * width * 4,  # max, min, keys, rarity and their float32 working copies
+        )
+    return peak
 
 
 def activation_all_cost(request) -> int:  # type: ignore[no-untyped-def]
@@ -245,6 +343,20 @@ def activation_all_cost(request) -> int:  # type: ignore[no-untyped-def]
     n_tokens = estimate_tokens(getattr(request, "prompt", None))
     d_sae, _ = _widest_source_dims(sources)
     num_results = max(1, int(getattr(request, "num_results", 1) or 1))
+    manager = SAEManager.get_instance()
+    routed_visit = _routed_expert_visit_bytes(sources, n_tokens)
+    if routed_visit is not None:
+        # Expert neurons are ranked from their routed capture (see _routed_expert_visit_bytes).
+        d_sae = 0
+    elif sources and all(manager.get_sae_type(s) == "neurons" for s in sources):
+        # Neurons are read straight out of their hook, which is laid out (expert neurons flat) one
+        # source at a time: one source's [n_tokens, width] block at the model dtype on the device,
+        # which the reduction reads in place. Not an SAE encode at the d_sae fallback.
+        d_sae = (
+            max(manager.get_d_in(s) or _FALLBACK_D_IN for s in sources)
+            * _model_dtype_bytes()
+            // (2 * _sae_dtype_bytes())
+        )
 
     # Running top-K, the incoming candidate block, and the concatenation of the two.
     result_bytes = 4 * num_results * (n_tokens + 8) * 4
@@ -252,8 +364,10 @@ def activation_all_cost(request) -> int:  # type: ignore[no-untyped-def]
     return int(
         _OVERHEAD_FACTOR
         * (
-            _capture_bytes(sources, n_tokens)
+            # Captured in groups (capture_groups), so the largest group's capture is the peak.
+            _largest_group_capture_bytes(sources, n_tokens)
             + _encode_bytes(d_sae, n_tokens)
+            + (routed_visit or 0)
             + result_bytes
             # One memoized capture per layer represented in the results, so `num_results`
             # bounds it as tightly as the source count does.
@@ -297,7 +411,7 @@ def activation_single_cost(request) -> int:  # type: ignore[no-untyped-def]
     source = getattr(request, "source", None)
     sources = [source] if source else []
     n_tokens = estimate_tokens(getattr(request, "prompt", None))
-    d_sae, _ = _widest_source_dims(sources)
+    d_sae = _single_source_encode_width(sources)
     return int(
         _OVERHEAD_FACTOR
         * (_capture_bytes(sources, n_tokens) + _encode_bytes(d_sae, n_tokens) + _dfa_bytes(sources, n_tokens))
@@ -368,7 +482,7 @@ def activation_single_batch_cost(request) -> int:  # type: ignore[no-untyped-def
     prompts = list(getattr(request, "prompts", None) or [])
     batch = max(1, len(prompts))
     n_tokens = max((estimate_tokens(p) for p in prompts), default=1)
-    d_sae, _ = _widest_source_dims(sources)
+    d_sae = _single_source_encode_width(sources)
     return int(
         _OVERHEAD_FACTOR
         * (
