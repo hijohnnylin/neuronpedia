@@ -59,7 +59,7 @@ export const searchExplanationsAllVec = async (
     await setHnswParams(tx);
 
     return tx.$queryRaw`
-    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName",
+    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName", pole,
            1 - (embedding <=> ${queryEmbedding}::vector) AS cosine_similarity
     FROM "Explanation"
     ORDER BY (embedding <=> ${queryEmbedding}::vector)
@@ -106,7 +106,7 @@ export const searchExplanationsVec = async (
     await setHnswParams(tx);
 
     return tx.$queryRaw`
-    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName",  
+    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName", pole,
         1 - (embedding <=> ${queryEmbedding}::vector) AS cosine_similarity
     FROM "Explanation"
     WHERE "modelId" = ${modelId}
@@ -156,7 +156,7 @@ export const searchExplanationsReleaseVec = async (
     await setHnswParams(tx);
 
     return tx.$queryRaw`
-    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName",
+    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName", pole,
         1 - (embedding <=> ${queryEmbedding}::vector) AS cosine_similarity
     FROM "Explanation" e
     WHERE (e."modelId", e."layer") IN (${Prisma.join(sources)})
@@ -188,7 +188,7 @@ export const searchExplanationsModelVec = async (
     await setHnswParams(tx);
 
     return tx.$queryRaw`
-    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName",
+    SELECT "modelId", "layer", "index", description, "explanationModelName", "typeName", pole,
         1 - (embedding <=> ${queryEmbedding}::vector) AS cosine_similarity
     FROM "Explanation"
     WHERE "modelId" = ${modelName}

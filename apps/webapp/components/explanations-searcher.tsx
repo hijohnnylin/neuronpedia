@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/shadcn/ta
 import { DEFAULT_MODELID, DEFAULT_RELEASE_NAME, DEFAULT_SOURCESET, IS_ACTUALLY_NEURONPEDIA_ORG } from '@/lib/env';
 import { replaceHtmlAnomalies } from '@/lib/utils/activations';
 import { EXPLANATIONTYPE_HUMAN } from '@/lib/utils/autointerp';
+import { hasActivationTokens, hasFeatureId } from '@/lib/utils/explanation-result';
 import { SearchExplanationsResponse, SearchExplanationsType } from '@/lib/utils/general';
 import { getAdditionalInfoFromSource, getLayerNumAsStringFromSource } from '@/lib/utils/source';
 import { replaceSteerModelIdIfNeeded } from '@/lib/utils/steer';
@@ -664,69 +665,71 @@ export default function ExplanationsSearcher({
                             : 'N/A'}
                         </span>
                       )}
-                      {result.neuron &&
-                        result.neuron.activations &&
-                        result.neuron.activations.length > 0 &&
-                        result.neuron.activations[0] &&
-                        result.neuron.activations[0].tokens && (
-                          <div className="mt-2 flex w-full flex-row justify-between gap-x-2">
-                            {isSteerSearch && (
-                              <div className="flex flex-col items-center justify-center gap-x-2">
-                                <Button
-                                  variant="default"
-                                  size="sm"
-                                  className="font-sans"
-                                  onClick={(e) => {
-                                    if (onClickResultCallback) {
-                                      e.preventDefault();
-                                      onClickResultCallback(result);
-                                    }
-                                  }}
-                                >
-                                  + Steer
-                                </Button>
+                      {/* Some sources keep their activations in external dashboards, not the
+                          database, so the feature chip and + Steer only need the feature's id. */}
+                      {(hasActivationTokens(result) || hasFeatureId(result)) && (
+                        <div className="mt-2 flex w-full flex-row justify-between gap-x-2">
+                          {isSteerSearch && (
+                            <div className="flex flex-col items-center justify-center gap-x-2">
+                              <Button
+                                variant="default"
+                                size="sm"
+                                className="font-sans"
+                                onClick={(e) => {
+                                  if (onClickResultCallback) {
+                                    e.preventDefault();
+                                    onClickResultCallback(result);
+                                  }
+                                }}
+                              >
+                                + Steer
+                              </Button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              if (isSteerSearch) {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                const toFeedCopy = {
+                                  ...(result.neuron ?? {
+                                    modelId: result.modelId,
+                                    layer: result.layer,
+                                    index: result.index,
+                                  }),
+                                } as NeuronWithPartialRelations;
+                                toFeedCopy.activations = undefined;
+                                setFeatureModalFeature(toFeedCopy);
+                                setFeatureModalOpen(true);
+                              }
+                            }}
+                            className={`flex shrink-0 flex-row items-center gap-x-1 whitespace-nowrap rounded bg-slate-100 px-[6px] py-[6px] text-[8.5px] font-medium leading-none text-slate-500 group-hover:bg-sky-100 group-hover:text-slate-600 sm:px-[8px] sm:py-[6px] sm:text-[9px] ${
+                              isSteerSearch
+                                ? 'cursor-pointer hover:bg-sky-100 hover:text-slate-600'
+                                : 'group-hover:bg-sky-100 group-hover:text-slate-600'
+                            }`}
+                          >
+                            <div className="flex flex-col gap-y-[3px]">
+                              <div className="">{(result.neuron?.modelId ?? result.modelId)?.toUpperCase()}</div>
+                              <div className="">{(result.neuron?.layer ?? result.layer)?.toUpperCase()}</div>
+                              <div className="">INDEX {(result.neuron?.index ?? result.index)?.toUpperCase()}</div>
+                            </div>
+                          </button>
+                          {!isSteerSearch && hasActivationTokens(result) && (
+                            <div className="flex flex-col items-center justify-center gap-x-2">
+                              <div className="whitespace-pre rounded bg-slate-100 text-slate-600">
+                                {replaceHtmlAnomalies(
+                                  result.neuron?.activations?.[0]?.tokens?.[
+                                    result.neuron?.activations?.[0]?.maxValueTokenIndex || 0
+                                  ] ?? '',
+                                )}
                               </div>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                if (isSteerSearch && result.neuron) {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  const toFeedCopy = {
-                                    ...result.neuron,
-                                  } as NeuronWithPartialRelations;
-                                  toFeedCopy.activations = undefined;
-                                  setFeatureModalFeature(toFeedCopy);
-                                  setFeatureModalOpen(true);
-                                }
-                              }}
-                              className={`flex shrink-0 flex-row items-center gap-x-1 whitespace-nowrap rounded bg-slate-100 px-[6px] py-[6px] text-[8.5px] font-medium leading-none text-slate-500 group-hover:bg-sky-100 group-hover:text-slate-600 sm:px-[8px] sm:py-[6px] sm:text-[9px] ${
-                                isSteerSearch
-                                  ? 'cursor-pointer hover:bg-sky-100 hover:text-slate-600'
-                                  : 'group-hover:bg-sky-100 group-hover:text-slate-600'
-                              }`}
-                            >
-                              <div className="flex flex-col gap-y-[3px]">
-                                <div className="">{result.neuron?.modelId?.toUpperCase()}</div>
-                                <div className="">{result.neuron?.layer?.toUpperCase()}</div>
-                                <div className="">INDEX {result.neuron?.index?.toUpperCase()}</div>
-                              </div>
-                            </button>
-                            {!isSteerSearch && (
-                              <div className="flex flex-col items-center justify-center gap-x-2">
-                                <div className="whitespace-pre rounded bg-slate-100 text-slate-600">
-                                  {replaceHtmlAnomalies(
-                                    result.neuron?.activations[0].tokens[
-                                      result.neuron?.activations[0].maxValueTokenIndex || 0
-                                    ],
-                                  )}
-                                </div>
-                                <span className="text-emerald-700">{result.neuron?.maxActApprox?.toFixed(2)}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                              <span className="text-emerald-700">{result.neuron?.maxActApprox?.toFixed(2)}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className={`flex-1 ${hideResultDetails ? 'hidden' : 'flex'}`}>
                       {showDashboards && result.neuron && (

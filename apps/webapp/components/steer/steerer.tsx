@@ -9,9 +9,16 @@ import { useGlobalContext } from '@/components/provider/global-provider';
 import { Button } from '@/components/shadcn/button';
 import { NPLogprob, NPSteerMethod } from '@/lib/api/inference-types';
 import { useIsMount } from '@/lib/hooks/use-is-mount';
+import { steerStrengthForResult } from '@/lib/utils/explanation-result';
 import { SearchExplanationsType } from '@/lib/utils/general';
-import { emptyNeuron } from '@/lib/utils/neuron-dashboards';
-import { getFirstSourceSetForModel, isSteerableNeuronLayer, NEURONS_SOURCESET } from '@/lib/utils/source';
+import { emptyNeuron, fetchNeuronDashboardRecord } from '@/lib/utils/neuron-dashboards';
+import {
+  getFirstSourceSetForModel,
+  getLayerNumFromSource,
+  isNeuronLayerSource,
+  isSteerableNeuronLayer,
+  NEURONS_SOURCESET,
+} from '@/lib/utils/source';
 import {
   ChatMessage,
   FeaturePreset,
@@ -28,7 +35,7 @@ import {
   SteerFeature,
   SteerPreset,
 } from '@/lib/utils/steer';
-import { NeuronWithPartialRelations } from '@/prisma/generated/zod';
+import { ExplanationWithPartialRelations, NeuronWithPartialRelations } from '@/prisma/generated/zod';
 import { Model, Visibility } from '@prisma/client';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
@@ -72,6 +79,28 @@ export default function Steerer({
     getSource,
     getSourceSet,
   } = useGlobalContext();
+
+  // A neuron explanation that describes its negative side steers by the neuron's own negative
+  // extreme, read from its external dashboard when its source set has one; undefined otherwise.
+  async function negativeExtremeFor(
+    featureModelId: string,
+    layer: string,
+    index: number,
+    result: ExplanationWithPartialRelations,
+  ): Promise<number | undefined> {
+    if (result.pole !== 'NEGATIVE' || !isNeuronLayerSource(layer)) {
+      return undefined;
+    }
+    const baseUrl = getSourceSet(featureModelId, NEURONS_SOURCESET)?.externalDashboardsUrl;
+    if (!baseUrl) {
+      return undefined;
+    }
+    try {
+      return (await fetchNeuronDashboardRecord(baseUrl, getLayerNumFromSource(layer), index)).stats.min;
+    } catch {
+      return undefined;
+    }
+  }
   const searchParams = useSearchParams();
   const hideModelSelector = searchParams.get('hideModelSelector') === 'true';
   const hideAdvancedSettings = searchParams.get('hideAdvancedSettings') === 'true';
@@ -535,15 +564,21 @@ export default function Steerer({
                   hideResultDetails
                   filterToInferenceEnabled
                   isSteerSearch
-                  onClickResultCallback={(result) => {
-                    addToSelectedFeatures({
-                      modelId: result.neuron?.modelId || '',
-                      layer: result.neuron?.layer || '',
-                      index: parseInt(result.neuron?.index || '0', 10),
-                      explanation: result.description || '',
-                      strength: result.neuron?.maxActApprox || 40,
-                    });
+                  onClickResultCallback={async (result) => {
+                    const featureModelId = result.neuron?.modelId || result.modelId || '';
+                    const layer = result.neuron?.layer || result.layer || '';
+                    const index = parseInt(result.neuron?.index || result.index || '0', 10);
                     setShowSearch(false);
+                    addToSelectedFeatures({
+                      modelId: featureModelId,
+                      layer,
+                      index,
+                      explanation: result.description || '',
+                      strength: steerStrengthForResult(
+                        result,
+                        await negativeExtremeFor(featureModelId, layer, index, result),
+                      ),
+                    });
                   }}
                   neverChangePageOnSearch
                 />
