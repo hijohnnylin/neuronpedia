@@ -1639,7 +1639,7 @@ wheels = [
 
 [[package]]
 name = "interp-engine"
-version = "1.20.0"
+version = "1.20.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "accelerate" },
@@ -1651,9 +1651,9 @@ dependencies = [
     { name = "transformers", version = "5.14.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "transformers", version = "5.25.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/85/07d7c2777df154f61f7b7d77dd4d8c9ebdd56b6dfe43a0828860f0ed7461/interp_engine-1.20.0.tar.gz", hash = "sha256:b28949abf714528f8c3190fc1f2aa8d0ab9f54b487e624d64b94ba9b5b96e53f", size = 1321411, upload-time = "2026-12-22T03:25:27.973Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0b/69/156af96d6465c7f07eb7b8399ba5921415d97c307a2bc77efd47e961d2d0/interp_engine-1.20.1.tar.gz", hash = "sha256:32b043e24c771b32e9e39d3ebb5760af006510f1f4e780dafdd563a791f897ec", size = 1325283, upload-time = "2026-12-22T04:25:18.98Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/d0/2209bc0ebf37016f2f51624c1cd3b796bbaf4672e67cd8b8fcbf5d3144f0/interp_engine-1.20.0-py3-none-any.whl", hash = "sha256:b440662654b9b11ef2c905cea369903c2868c576a79f7fa16e177a81f5475391", size = 681717, upload-time = "2026-12-22T03:25:26.685Z" },
+    { url = "https://files.pythonhosted.org/packages/58/ce/484624593209d7b7e926f12178aabeb5d78455e32ae90b0b1a39ab270f44/interp_engine-1.20.1-py3-none-any.whl", hash = "sha256:c5cd97e3a673b25b68a6d67022ad21175ac4217c7d42da39e2ce1fcda41e1e12", size = 683299, upload-time = "2026-12-22T04:25:17.389Z" },
 ]
 
 [package.optional-dependencies]
@@ -2322,7 +2322,7 @@ requires-dist = [
     { name = "hf-transfer", specifier = ">=0.1.9,<0.2" },
     { name = "huggingface", specifier = ">=0.0.1,<0.0.2" },
     { name = "huggingface-hub", specifier = ">=1.0" },
-    { name = "interp-engine", extras = ["vllm", "quant"], specifier = "==1.20.0" },
+    { name = "interp-engine", extras = ["vllm", "quant"], specifier = "==1.20.1" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pandas", specifier = ">=2.2.2,<3" },
     { name = "psutil", specifier = ">=5.9.8,<6" },

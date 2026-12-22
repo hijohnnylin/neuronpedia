@@ -67,7 +67,8 @@ dependencies = [
   # 1.15.0: final_stream_reduce="head" reads a hyper-connection trunk's last layer (DeepSeek-V4)
   # through the model's own stream-collapse head, so the lens's last layer is the model's output.
   # 1.20.0: MoE expert-neuron points (expert_act, expert_indices) on eager and vLLM.
-  "interp-engine[vllm,quant]==1.20.0",
+  # 1.20.1: expert_weights include the routed_scaling_factor; chat replies as separate thinking and answer messages.
+  "interp-engine[vllm,quant]==1.20.1",
 ]
 
 [dependency-groups]
