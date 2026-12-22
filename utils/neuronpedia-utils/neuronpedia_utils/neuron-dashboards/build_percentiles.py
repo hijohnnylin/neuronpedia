@@ -24,7 +24,7 @@ import os
 
 import numpy as np
 
-HB = 66  # magnitude bins per (sign, gate) group; must match dash.py
+HB = 66  # magnitude bins per (sign, gate) group; must match sae_dashboard.neuron_v2.constants.HB
 LEVELS = np.array(
     list(range(0, 21))  # every 1% in the low range, where ablation sweeps run
     + list(range(25, 96, 5))
@@ -34,7 +34,7 @@ LEVELS = np.array(
 
 
 def mag_bounds() -> tuple[np.ndarray, np.ndarray]:
-    """Lower and upper |act|/sigma bound of each magnitude bin, as dash.py bins them."""
+    """Lower and upper |act|/sigma bound of each magnitude bin, as neuron_v2 bins them."""
     e = 10.0 ** (-3.0 + np.arange(65) * 6 / 64)
     lo = np.concatenate([[0.0], e])
     hi = np.concatenate([[1e-3], e[1:], [np.inf]])
@@ -104,9 +104,14 @@ def build(raw_dir: str, out_path: str) -> None:
 
 
 def self_test() -> None:
-    """Histogram synthetic activations the way dash.py does and compare with exact quantiles."""
-    import dash
+    """Histogram synthetic activations the way neuron_v2 does and compare with exact quantiles."""
     import torch
+
+    def hist_index(a, g, sigma):
+        # The bins of sae_dashboard.neuron_v2 (engine.hist_index), which dash.py used to have.
+        m = (a.float().abs() / sigma).clamp_min(1e-30)
+        k = torch.floor((torch.log10(m) + 3.0) * (64 / 6)).add_(1).clamp_(0, HB - 1).long()
+        return k + (a < 0).long() * HB + (g <= 0).long() * (2 * HB)
 
     rng = np.random.default_rng(0)
     n_tok, n = 200_000, 6
@@ -115,7 +120,7 @@ def self_test() -> None:
     a[:, 4] *= rng.random(n_tok) < 0.1  # mostly-zero neuron
     g = rng.standard_normal((n_tok, n))
     sigma = np.sqrt((a**2).mean(0))
-    k = dash.hist_index(
+    k = hist_index(
         torch.tensor(a, dtype=torch.float32),
         torch.tensor(g),
         torch.tensor(sigma, dtype=torch.float32),

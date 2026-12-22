@@ -290,94 +290,27 @@ To interact with the autointerp server, you have a few options:
 This section is under construction.
 
 - Use EleutherAI's [Delphi library](https://github.com/EleutherAI/delphi)
-- For OpenAI's autointerp, use [utils/neuronpedia_utils/batch-autointerp.py](utils/neuronpedia-utils/neuronpedia_utils/batch-autointerp.py)
+- For OpenAI-style max-activation explanations of a whole source, use the `autointerp` stage of SAEDashboard's [release pipeline](https://github.com/jbloomAus/SAEDashboard#releasing-to-neuronpedia). It explains every live feature, resumes where it stopped, and writes explanation files ready to import.
 
 ## 'I Want to Generate My Own Dashboards/Data and Add It to Neuronpedia'
 
-This section is under construction.
+Dashboards, explanations and the files Neuronpedia imports are all made by SAEDashboard's release pipeline: one YAML spec and one command, for SAEs (anything [SAELens](https://github.com/jbloomAus/SAELens) can load, from its registry or a Hugging Face repo), for steering or probe vectors, and for MLP neurons. It can also compute HeadVis attention-head metrics for the model (a `headvis:` section in the spec, or `python -m sae_dashboard.headvis` on its own). The full guide is [Releasing to Neuronpedia](https://github.com/jbloomAus/SAEDashboard#releasing-to-neuronpedia) in the SAEDashboard README.
 
-[TODO: Simplify generation + upload of data to Neuronpedia](https://github.com/hijohnnylin/neuronpedia/issues/46)
+In short, on a machine with a GPU:
 
-[TODO: neuronpedia-utils should use Poetry](https://github.com/hijohnnylin/neuronpedia/issues/43)
-
-In this example, we will generate dashboards/data for an [SAELens](https://github.com/jbloomAus/SAELens)-compatible SAE, and upload it to our own Neuronpedia instance.
-
-1. Ensure you have [Poetry installed](https://python-poetry.org/docs/)
-2. [Upload](https://github.com/jbloomAus/SAELens/blob/main/tutorials/uploading_saes_to_huggingface.ipynb) your SAELens-compatible source/SAE to Hugging Face.
-   > Example
-   > ➡️ [https://huggingface.co/chanind/gemma-2-2b-batch-topk-matryoshka-saes-w-32k-l0-40](https://huggingface.co/chanind/gemma-2-2b-batch-topk-matryoshka-saes-w-32k-l0-40)
-3. Clone SAELens locally.
+1. Install it.
    ```
-   git clone https://github.com/jbloomAus/SAELens.git
+   pip install 'sae-dashboard[neuronpedia]'
    ```
-4. Open your cloned SAELens and edit the file `sae_lens/pretrained_saes.yaml`. Add a new entry at the bottom, based on the template below (see comments for how to fill it out):
-   > Example
-   > ➡️ [https://github.com/jbloomAus/SAELens/pull/455/files](https://github.com/jbloomAus/SAELens/pull/455/files)
+2. Copy [`example-spec.yaml`](https://github.com/jbloomAus/SAEDashboard/blob/main/sae_dashboard/neuronpedia/pipeline/example-spec.yaml) and fill in the release, the model and the sources (the SAE's Hugging Face repo and path, and the layers).
+3. Put the keys it needs in a `.env` next to the spec: `OPENROUTER_API_KEY` or `OPENAI_API_KEY` for explanations, and `POSTGRES_URL_NON_POOLING` for the database you import into (for example your [local database](#i-want-to-use-a-local-database--import-more-neuronpedia-data)).
+4. See what it would do, then do it.
    ```
-   gemma-2-2b-res-matryoshka-dc:                 # a unique ID for your set of SAEs
-     conversion_func: null                       # null if your SAE config is already compatible with SAELens
-     links:                                      # optional links
-       model: https://huggingface.co/google/gemma-2-2b
-     model: gemma-2-2b                           # transformerlens model id - https://transformerlensorg.github.io/TransformerLens/generated/model_properties_table.html
-     repo_id: chanind/gemma-2-2b-batch-topk-matryoshka-saes-w-32k-l0-40  # the huggingface repo path
-     saes:
-     - id: blocks.0.hook_resid_post                 # an id for this SAE
-       path: standard/blocks.0.hook_resid_post      # the path in the repo_id to the SAE
-       l0: 40.0
-       neuronpedia: gemma-2-2b/0-matryoshka-res-dc  # what you expect the Neuronpedia URI to be - neuronpedia.org/[this_slug]. should be [model_id]/[layer]-[identical_slug_for_this_sae_set]
-     - id: blocks.1.hook_resid_post                 # more SAEs in this SAE set
-       path: standard/blocks.1.hook_resid_post
-       l0: 40.0
-       neuronpedia: gemma-2-2b/1-matryoshka-res-dc  # note that this is identical to the entry above, except 1 instead of 0 for the layer
-     - [...]
-   ```
-5. Clone [SAEDashboard](https://github.com/jbloomAus/SAEDashboard.git) locally.
-   ```
-   git clone https://github.com/jbloomAus/SAEDashboard.git
-   ```
-6. Configure your cloned `SAEDashboard` to use your cloned modified `SAELens`, instead of the one in production
-   ```
-   cd SAEDashboard                    # set directory
-   poetry lock && poetry install      # install dependencies
-   poetry remove sae-lens             # remove production dependency
-   poetry add PATH/TO/CLONED/SAELENS  # set local dependency
-   ```
-7. Generate dashboards for the SAE. This will take from 30 min to a few hours, depending on your hardware and size of model.
-
-   ```
-   cd SAEDashboard                    # set directory
-   rm -rf cached_activations          # clear old cached data
-
-   # start the generation. details for each argument (full details: https://github.com/jbloomAus/SAEDashboard/blob/main/sae_dashboard/neuronpedia/neuronpedia_runner_config.py)
-   #     - sae-set = should match the unique ID for the set from pretrained_saes.yaml
-   #     - sae-path = should match the id for the sae in from pretrained_saes.yaml
-   #     - np-set-name = should match the [identical_slug_for_this_sae_set] for the sae.Neuronpedia from pretrained_saes.yaml
-   #     - dataset-path = the huggingface dataset to use for generating activations. usually you want to use the same dataset the model was trained on.
-   #     - output-dir = the output directory of the dashboard data
-   #     - n-prompts = number of activation texts to test from the dataset
-   #     - n-tokens-in-prompt, n-features-per-batch, n-prompts-in-forward-pass = keep these at 128
-   poetry run neuronpedia-runner \
-        --sae-set="gemma-2-2b-res-matryoshka-dc" \
-        --sae-path="blocks.12.hook_resid_post" \
-        --np-set-name="matryoshka-res-dc" \
-        --dataset-path="monology/pile-uncopyrighted" \
-        --output-dir="neuronpedia_outputs/" \
-        --sae_dtype="float32" \
-        --model_dtype="bfloat16" \
-        --sparsity-threshold=1 \
-        --n-prompts=24576 \
-        --n-tokens-in-prompt=128 \
-        --n-features-per-batch=128 \
-        --n-prompts-in-forward-pass=128
+   python -m sae_dashboard.neuronpedia.pipeline run spec.yaml          # dry runs for upload, import and finalize
+   python -m sae_dashboard.neuronpedia.pipeline run spec.yaml --write  # for real
    ```
 
-8. Convert these dashboards for import into Neuronpedia
-   ```
-   cd neuronpedia/utils/neuronpedia-utils          # get into this current repository's util directory
-   python convert-saedashboard-to-neuronpedia.py   # start guided conversion script. follow the steps.
-   ```
-9. Once dashboard files are generated for Neuronpedia, upload these to the global Neuronpedia S3 bucket - currently you need to [contact us](mailto:johnny@neuronpedia.org) to do this.
-10. From a localhost instance, [import your data](#i-want-to-use-a-local-database--import-more-neuronpedia-data)
+The exports end up in `destinations.exports_dir`. To get them onto neuronpedia.org, [contact us](mailto:johnny@neuronpedia.org): the upload to the public `neuronpedia-datasets` bucket needs our credentials.
 
 # Architecture
 

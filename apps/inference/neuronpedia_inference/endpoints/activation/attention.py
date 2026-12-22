@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Sparsification constants. These MUST match the HeadVis metrics pipeline
-# (utils/neuronpedia-utils/neuronpedia_utils/headvis/compute-head-metrics.py) so
+# (sae_dashboard/headvis/compute.py in SAEDashboard) so
 # that custom-text attention rows render identically to the stored top sequences.
 SPARSE_TOPK_PER_ROW = 8
 SPARSE_THRESHOLD = 0.005
@@ -142,7 +142,7 @@ def _sparsify_attention(attention: torch.Tensor) -> dict:
     Keeps the top-K keys per query row (>= threshold), rounds values, and encodes
     each kept entry as a flat index ``q * seq_len + k``. ``max_activation`` is the
     largest attention weight excluding row 0 and column 0 (the BOS / position-0
-    attention sink), matching compute-head-metrics.py.
+    attention sink), matching SAEDashboard's headvis compute.
     """
     seq_len = int(attention.shape[0])
 

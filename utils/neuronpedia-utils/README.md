@@ -1,50 +1,27 @@
-> Scratchpad README. Needs cleanup.
+# neuronpedia-utils
 
-### Example Commands
+Scripts for Neuronpedia data that are not part of a service.
 
-#### Generate Source/SAE Dashboards + Convert to Neuronpedia Format
+To release an SAE or a set of MLP neurons to Neuronpedia (dashboards, explanations, the S3 and R2
+uploads and the database import), use SAEDashboard's release pipeline instead:
+[Releasing to Neuronpedia](https://github.com/jbloomAus/SAEDashboard#releasing-to-neuronpedia). It replaces `batch-autointerp.py`,
+`convert-saedashboard-to-neuronpedia-export.py`, the `aws s3 sync --delete` of the exports folder,
+the neuron dashboard scripts that used to be here, and `generate-dashboards-as-vectors.py` (the
+pipeline's `kind: vectors` sources). The HeadVis scripts moved there too, as
+`python -m sae_dashboard.headvis` (or a `headvis:` section in a release spec); see SAEDashboard's
+[docs/headvis.md](https://github.com/jbloomAus/SAEDashboard/blob/main/docs/headvis.md).
 
-```
-# from SAEDashboard repo
-poetry run neuronpedia-runner \
-    --sae-set="gemma-2-9b-res-matryoshka-dc" \
-    --sae-path="blocks.20.hook_resid_post" \
-    --np-set-name="matryoshka-res-dc" \
-    --dataset-path="monology/pile-uncopyrighted" \
-    --output-dir="neuronpedia_outputs_2/" \
-    --sae_dtype="float32" \
-    --model_dtype="bfloat16" \
-    --sparsity-threshold=1 \
-    --n-prompts=24576 \
-    --n-tokens-in-prompt=128 \
-    --n-features-per-batch=128 \
-    --n-prompts-in-forward-pass=128
-```
+What is still here, in `neuronpedia_utils/`:
 
-```
-python convert-saedashboard-to-neuronpedia-export.py \
-    --saedashboard-output-dir=SAEDashboard/neuronpedia_outputs_2/gemma-2-9b_gemma-2-9b-res-matryoshka-dc_blocks.20.hook_resid_post_32768 \
-    --creator-name='David Chanin' \
-    --release-id=res-matryoshka-dc \
-    --release-title='A Bunch of Matryoshka SAEs' \
-    --url=https://huggingface.co/chanind/gemma-2-9b-batch-topk-matryoshka-saes-w-32k-l0-60 \
-    --model-name=gemma-2-9b \
-    --neuronpedia-source-set-id=res-matryoshka-dc \
-    --neuronpedia-source-set-description='Residual Stream - 32k' \
-    --hf-weights-repo-id=chanind/gemma-2-9b-batch-topk-matryoshka-saes-w-32k-l0-60 \
-    --hf-weights-path=blocks.20.hook_resid_post \
-    --hook-point=hook_resid_post \
-    --layer-num=20 \
-    --prompts-huggingface-dataset-path=monology/pile-uncopyrighted \
-    --n-prompts-total=24576 \
-    --n-tokens-in-prompt=128
-```
-
-### Syncing Local Exports with S3
-
-```
-aws configure set default.s3.multipart_threshold 64MB
-aws configure set default.s3.max_concurrent_requests 16
-cd neuronpedia_utils/exports
-aws s3 sync . s3://neuronpedia-datasets/v1 --delete --exclude "*" --include "*.jsonl.gz" --include "*.jsonl" --include "*.json" --include "*/jlens/*"
-```
+- `export-data.py`: dumps the database (models, sources, features, activations, explanations) to
+  `./exports`, so that others can import it into their own instance.
+- `load-exports.py`: loads export files from a local folder into Postgres, one table, source or
+  explanation type at a time. Much faster than the webapp's admin import for millions of rows, but
+  it does not load activations.
+- `neuron-dashboards/build_percentiles.py`: the per-neuron |activation| percentile table for
+  neuron ablation (`NEURON_PERCENTILES_PATH`, on the `feat/neuron-magnitude-ablate` branch). The
+  rest of the neuron dashboard tooling (corpus, act range table, R2 checks) is in SAEDashboard's
+  `sae_dashboard.neuron_v2`.
+- `icalens/`, `jlens/`: data for those features. Each has its own README.
+- `np_model_to_hf.json`: Neuronpedia model id to Hugging Face model id, for `jlens/` (and for
+  `python -m sae_dashboard.headvis run-all --models-json`).
