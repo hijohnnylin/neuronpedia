@@ -18,6 +18,8 @@ describe('getExplanationBadge', () => {
   it('marks negative explanations, by pole or by the old negative type', () => {
     expect(getExplanationBadge({ pole: 'NEGATIVE' })?.label).toBe('Neg Acts');
     expect(getExplanationBadge({ typeName: 'np_min-act-logits' })?.label).toBe('Neg Acts');
+    expect(getExplanationBadge({ typeName: 'np_acts-logits-general', pole: 'NEGATIVE' })?.label).toBe('Neg Acts');
+    expect(getExplanationBadge({ typeName: 'np_acts-logits-general' })).toBeNull();
   });
 
   it('marks labels that cover both signs', () => {

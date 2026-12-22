@@ -7,14 +7,17 @@ import { generateExplanationNpMaxAct } from '@/lib/external/autointerp-explainer
 import { generateExplanationOaiAttentionHead } from '@/lib/external/autointerp-explainer-att';
 import { generateExplanationEleutherActsTop20 } from '@/lib/external/autointerp-explainer-eleuther';
 import { generateExplanationNpMaxActLogits } from '@/lib/external/autointerp-explainer-logits';
+import { generateExplanationNpActsLogitsGeneral } from '@/lib/external/autointerp-explainer-logits-general';
 import { getExplanationEmbeddingSql } from '@/lib/external/embedding';
 import {
   ERROR_NO_AUTOINTERP_KEY,
   ERROR_REQUIRES_OPENROUTER,
+  EXPLANATIONTYPE_NP_ACTS_LOGITS_GENERAL,
   EXPLANATIONTYPE_NP_MIN_ACT_LOGITS,
   flipToMostNegative,
   getAutoInterpModelTypeFromModelId,
   getKeyTypeForAutoInterpModelType,
+  hasNegativeVersion,
   requiresOpenRouterForExplanationType,
 } from '@/lib/utils/autointerp';
 import { RequestAuthedUser, withAuthedUser } from '@/lib/with-user';
@@ -32,6 +35,7 @@ const explainRequestSchema = object({
   explanationType: string().required(),
   explanationModelName: string().required(),
   useOpenRouter: boolean().optional().default(false),
+  pole: string().oneOf(['POSITIVE', 'NEGATIVE']).optional(),
 });
 
 const ACTIVATIONS_TO_LOAD = 10;
@@ -74,6 +78,10 @@ const ACTIVATIONS_TO_LOAD = 10;
  *               explanationModelName:
  *                 type: string
  *                 description: "The name of the model to use for generating the explanation. See full list of supported models in the auto-interpdropdown on a Neuronpedia dashboard: https://neuronpedia.org/gpt2-small/8-res-jb/55"
+ *               pole:
+ *                 type: string
+ *                 enum: [POSITIVE, NEGATIVE]
+ *                 description: Only for "np_acts-logits-general". NEGATIVE explains the most negative activations and the negative logits. The default is POSITIVE.
  *     responses:
  *       200:
  *         description: Successfully generated explanation
@@ -101,6 +109,12 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       return NextResponse.json({ message: 'Unsupported explanation type' }, { status: 400 });
     }
 
+    const isGeneral = explanationType.name === EXPLANATIONTYPE_NP_ACTS_LOGITS_GENERAL;
+    if (body.pole && !hasNegativeVersion(explanationType.name)) {
+      return NextResponse.json({ message: 'This explanation type does not take a pole' }, { status: 400 });
+    }
+    const isMin = explanationType.name === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS || body.pole === 'NEGATIVE';
+
     // ensure the explanation model name is supported
     const explanationModel = await prisma.explanationModelType.findUnique({
       where: {
@@ -120,6 +134,10 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
         index: body.index.toString(),
         typeName: explanationType.name,
         explanationModelName: explanationModel.name,
+        // One type name covers both poles here, and a null pole means positive
+        ...(hasNegativeVersion(explanationType.name) && {
+          OR: isMin ? [{ pole: 'NEGATIVE' as const }] : [{ pole: null }, { pole: 'POSITIVE' as const }],
+        }),
       },
     });
     if (existingExplanation) {
@@ -262,8 +280,11 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       return NextResponse.json({ explanation: exp });
     }
 
-    if (explanationType.name === 'np_max-act-logits' || explanationType.name === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS) {
-      const isMin = explanationType.name === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS;
+    if (
+      explanationType.name === 'np_max-act-logits' ||
+      explanationType.name === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS ||
+      isGeneral
+    ) {
       const loaded = await getActivationsForFeature(featureIds);
       let { activations } = loaded;
 
@@ -292,7 +313,10 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       if (!feature) {
         return NextResponse.json({ message: 'Feature not found' }, { status: 400 });
       }
-      const explainResult = await generateExplanationNpMaxActLogits(
+      const generateExplanation = isGeneral
+        ? generateExplanationNpActsLogitsGeneral
+        : generateExplanationNpMaxActLogits;
+      const explainResult = await generateExplanation(
         activations,
         feature,
         explanationModel,
@@ -318,6 +342,7 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
           triggeredByUserId: user.id,
           typeName: explanationType.name,
           explanationModelName: explanationModel.name,
+          pole: isMin ? 'NEGATIVE' : undefined,
         },
       });
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { flipActivationSign, flipToMostNegative, selectScoringActivations } from './autointerp';
+import {
+  flipActivationSign,
+  flipToMostNegative,
+  hasNegativeVersion,
+  isNegativeActivationExplanation,
+  selectScoringActivations,
+} from './autointerp';
 
 const row = (id: string, values: number[]) => ({
   id,
@@ -7,6 +13,27 @@ const row = (id: string, values: number[]) => ({
   values,
   maxValue: values.length > 0 ? Math.max(...values) : 0,
   minValue: values.length > 0 ? Math.min(...values) : 0,
+});
+
+describe('isNegativeActivationExplanation', () => {
+  it('goes by the pole, or by the type name of np_min-act-logits', () => {
+    expect(isNegativeActivationExplanation({ typeName: 'np_acts-logits-general', pole: 'NEGATIVE' })).toBe(true);
+    expect(isNegativeActivationExplanation({ typeName: 'np_min-act-logits', pole: null })).toBe(true);
+    expect(isNegativeActivationExplanation({ typeName: 'np_acts-logits-general', pole: null })).toBe(false);
+    expect(isNegativeActivationExplanation({ typeName: 'np_max-act-logits', pole: 'BOTH' })).toBe(false);
+  });
+
+  it('does not count steering, which has no activations to flip', () => {
+    expect(isNegativeActivationExplanation({ pole: 'NEGATIVE', aspect: 'STEERING' })).toBe(false);
+  });
+});
+
+describe('hasNegativeVersion', () => {
+  it('is true only for the type that covers both poles', () => {
+    expect(hasNegativeVersion('np_acts-logits-general')).toBe(true);
+    expect(hasNegativeVersion('np_max-act-logits')).toBe(false);
+    expect(hasNegativeVersion('np_min-act-logits')).toBe(false);
+  });
 });
 
 describe('flipActivationSign', () => {

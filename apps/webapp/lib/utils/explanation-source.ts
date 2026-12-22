@@ -1,4 +1,4 @@
-import { EXPLANATIONTYPE_NP_MIN_ACT_LOGITS } from '@/lib/utils/autointerp';
+import { isNegativeActivationExplanation } from '@/lib/utils/autointerp';
 import type { ExplanationAspect, ExplanationPole } from '@prisma/client';
 
 export type ExplanationBadgeKind = 'negative' | 'both' | 'steer' | 'knockout';
@@ -51,7 +51,7 @@ export function getExplanationBadge(explanation: BadgeFields): ExplanationBadge 
       }.`,
     };
   }
-  if (explanation.pole === 'NEGATIVE' || explanation.typeName === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS) {
+  if (isNegativeActivationExplanation(explanation)) {
     return {
       kind: 'negative',
       label: 'Neg Acts',

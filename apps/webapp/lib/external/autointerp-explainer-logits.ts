@@ -237,7 +237,9 @@ Method 2 fails: TOKENS_AFTER_MAX_ACTIVATING_TOKEN (was, places) are not all simi
 Method 3 succeeds: All TOP_POSITIVE_LOGITS are the number 4.
 Explanation: 4`;
 
-const formatTokensAfterMaxActivatingToken = (activations: Activation[]): string => {
+type TokenValues = Pick<Activation, 'tokens' | 'values'>;
+
+export const formatTokensAfterMaxActivatingToken = (activations: TokenValues[]): string => {
   const formattedTexts: string[] = [];
 
   for (const activation of activations) {
@@ -257,7 +259,7 @@ const formatTokensAfterMaxActivatingToken = (activations: Activation[]): string 
   return formattedTexts.join('\n');
 };
 
-const formatMaxActivatingTokens = (activations: Activation[]): string => {
+export const formatMaxActivatingTokens = (activations: TokenValues[]): string => {
   const formattedTokens: string[] = [];
 
   for (const activation of activations) {
@@ -270,7 +272,7 @@ const formatMaxActivatingTokens = (activations: Activation[]): string => {
   return formattedTokens.join('\n');
 };
 
-const formatTopActivatingTexts = (activations: Activation[]): string => {
+export const formatTopActivatingTexts = (activations: TokenValues[]): string => {
   const formattedTexts: string[] = [];
 
   for (const activation of activations) {

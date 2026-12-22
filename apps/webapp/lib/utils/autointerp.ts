@@ -1,5 +1,5 @@
 import type { paths } from '@/lib/api/autointerp';
-import { UserSecretType } from '@prisma/client';
+import { UserSecretType, type ExplanationAspect, type ExplanationPole } from '@prisma/client';
 import createClient from 'openapi-fetch';
 import { upstreamError } from '../api-error';
 import { AUTOINTERP_SERVER, AUTOINTERP_SERVER_SECRET, USE_LOCALHOST_AUTOINTERP } from '../env';
@@ -32,6 +32,25 @@ export async function unwrapAutointerpResponse<T>(result: Promise<AutointerpResu
 export const EXPLANATIONTYPE_HUMAN = 'human';
 // np_max-act-logits on the neuron with its sign flipped: the most negative examples and the negative logits
 export const EXPLANATIONTYPE_NP_MIN_ACT_LOGITS = 'np_min-act-logits';
+// Its negative version has the same type name, with the pole set to NEGATIVE
+export const EXPLANATIONTYPE_NP_ACTS_LOGITS_GENERAL = 'np_acts-logits-general';
+
+// The types that can be generated for either pole. For the other types, the name decides the pole.
+export function hasNegativeVersion(explanationType: string) {
+  return explanationType === EXPLANATIONTYPE_NP_ACTS_LOGITS_GENERAL;
+}
+
+// Whether an explanation describes the most negative activations of its unit
+export function isNegativeActivationExplanation(explanation: {
+  typeName?: string | null;
+  pole?: ExplanationPole | null;
+  aspect?: ExplanationAspect | null;
+}): boolean {
+  if (explanation.aspect === 'STEERING') {
+    return false;
+  }
+  return explanation.pole === 'NEGATIVE' || explanation.typeName === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS;
+}
 
 type SignedActivation = { values: number[]; maxValue: number; minValue: number };
 

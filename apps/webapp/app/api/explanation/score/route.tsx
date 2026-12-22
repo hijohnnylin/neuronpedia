@@ -13,7 +13,7 @@ import { generateScoreRecallAlt } from '@/lib/external/autointerp-scorer-recall-
 import {
   ERROR_RECALL_ALT_FAILED,
   ERROR_REQUIRES_OPENROUTER,
-  EXPLANATIONTYPE_NP_MIN_ACT_LOGITS,
+  isNegativeActivationExplanation,
   requiresOpenRouterForExplanationScoreType,
   selectScoringActivations,
 } from '@/lib/utils/autointerp';
@@ -215,7 +215,7 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       layer: explanation.layer,
       index: explanation.index,
     });
-    const isMin = explanation.typeName === EXPLANATIONTYPE_NP_MIN_ACT_LOGITS;
+    const isMin = isNegativeActivationExplanation(explanation);
     const { activations, zeroActivations } = selectScoringActivations(
       loaded.dashboard ? markNearZeroAsNonActivating(loaded.activations, loaded.dashboard) : loaded.activations,
       isMin,

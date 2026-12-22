@@ -16,6 +16,7 @@ import {
   ERROR_RECALL_ALT_FAILED,
   ERROR_REQUIRES_OPENROUTER,
   EXPLANATIONTYPE_HUMAN,
+  hasNegativeVersion,
 } from '@/lib/utils/autointerp';
 import { externalFirst } from '@/lib/utils/explanation-source';
 import { getNlaSaeFormat } from '@/lib/utils/nla';
@@ -107,6 +108,8 @@ export default function ExplanationsPane({
   const [isScoringId, setIsScoringId] = useState<string | undefined>();
   const { loadExplanationScoreDetail } = useExplanationScoreDetailContext();
   const [selectedExplanationType, setSelectedExplanationType] = useState<ExplanationType | undefined>(undefined);
+  // For a type that covers both poles: explain the most negative activations
+  const [explainNegative, setExplainNegative] = useState(false);
   const [selectedExplanationModel, setSelectedExplanationModel] = useState<ExplanationModelType | undefined>(
     explanationModels.length > 0 ? explanationModels[0] : undefined,
   );
@@ -135,6 +138,7 @@ export default function ExplanationsPane({
       setSelectedExplanationType(
         explanationTypesFiltered.find((t) => t.name === DEFAULT_EXPLANATION_TYPE) || explanationTypesFiltered[0],
       );
+      setExplainNegative(false);
     }
   }, [explanationTypesFiltered]);
 
@@ -992,6 +996,7 @@ export default function ExplanationsPane({
                     <div className="flex flex-row items-center justify-center gap-x-0.5">
                       {selectedExplanationType?.displayName || 'AutoInterp Type'}
                     </div>
+                    {explainNegative && <div className="text-[9px] text-slate-400">negative activations</div>}
                   </div>
                   <ChevronDownIcon className="-mr-1 ml-0 w-4 leading-none text-slate-400" />
                 </button>
@@ -1005,30 +1010,47 @@ export default function ExplanationsPane({
                   <div className="bg-slate-200 py-1.5 text-center text-[10px] uppercase text-slate-500">
                     Auto-Interp Methods
                   </div>
-                  {explanationTypesFiltered.map((s) => (
-                    <DropdownMenu.Item
-                      key={s.name}
-                      className={`overflow-hidden ${
-                        selectedExplanationType?.name === s.name ? 'bg-sky-100 text-slate-600' : 'text-slate-600'
-                      } flex flex-col items-start gap-y-0.5 border-b px-3 py-2.5 font-mono text-xs hover:bg-slate-100 focus:outline-none`}
-                      onSelect={() => setSelectedExplanationType(s)}
-                    >
-                      <div className="flex w-full flex-row items-center justify-between gap-x-3">
-                        <span className="">{s.displayName}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            window.open(`/explanation-type/${s.name}`, '_blank', 'noopener,noreferrer');
-                          }}
-                          className="rounded p-1 transition-all hover:bg-sky-300 hover:text-sky-700"
-                        >
-                          <Info className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </DropdownMenu.Item>
-                  ))}
+                  {explanationTypesFiltered
+                    .flatMap((type) =>
+                      hasNegativeVersion(type.name)
+                        ? [
+                            { type, negative: false },
+                            { type, negative: true },
+                          ]
+                        : [{ type, negative: false }],
+                    )
+                    .map(({ type: s, negative }) => (
+                      <DropdownMenu.Item
+                        key={`${s.name}${negative ? '-negative' : ''}`}
+                        className={`overflow-hidden ${
+                          selectedExplanationType?.name === s.name && explainNegative === negative
+                            ? 'bg-sky-100 text-slate-600'
+                            : 'text-slate-600'
+                        } flex flex-col items-start gap-y-0.5 border-b px-3 py-2.5 font-mono text-xs hover:bg-slate-100 focus:outline-none`}
+                        onSelect={() => {
+                          setSelectedExplanationType(s);
+                          setExplainNegative(negative);
+                        }}
+                      >
+                        <div className="flex w-full flex-row items-center justify-between gap-x-3">
+                          <span className="">
+                            {s.displayName}
+                            {negative && <span className="text-slate-400"> (negative)</span>}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              window.open(`/explanation-type/${s.name}`, '_blank', 'noopener,noreferrer');
+                            }}
+                            className="rounded p-1 transition-all hover:bg-sky-300 hover:text-sky-700"
+                          >
+                            <Info className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </DropdownMenu.Item>
+                    ))}
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
@@ -1093,7 +1115,8 @@ export default function ExplanationsPane({
               const existingExplanation = currentNeuron?.explanations?.find(
                 (curExp) =>
                   curExp.typeName === selectedExplanationType?.name &&
-                  curExp.explanationModelName === selectedExplanationModel?.name,
+                  curExp.explanationModelName === selectedExplanationModel?.name &&
+                  (!hasNegativeVersion(curExp.typeName || '') || (curExp.pole === 'NEGATIVE') === explainNegative),
               );
               if (existingExplanation) {
                 alert('An auto-interp with this explanation type and model already exists.');
@@ -1116,6 +1139,7 @@ export default function ExplanationsPane({
                   index: currentNeuron?.index,
                   explanationType: selectedExplanationType?.name || '',
                   explanationModelName: selectedExplanationModel?.name || '',
+                  ...(explainNegative && { pole: 'NEGATIVE' }),
                 }),
               });
               if (result.status === 429 || result.status === 405) {
