@@ -79,6 +79,7 @@ const HIGHER_RATE_LIMITS: RateLimitEntry[] = [
   { endpoint: '/api', limit: 25000 },
   { endpoint: '/api/activation/new', limit: 3000 }, // higher
   { endpoint: '/api/explanation/search', limit: 3000 }, // higher
+  { endpoint: '/api/explanation/score', limit: 480, exact: true }, // higher
   { endpoint: '/api/feature/interpretable', limit: 480, exact: true }, // higher
   { endpoint: '/api/steer', limit: 1000 }, // higher
   { endpoint: '/api/search-topk-by-token', limit: 1200 }, // higher
