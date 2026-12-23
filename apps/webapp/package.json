@@ -218,6 +218,9 @@
     "openai": {
       "zod": "$zod"
     },
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    },
     "webpack-bundle-analyzer": {
       "ws": "^7.5.15"
     }
