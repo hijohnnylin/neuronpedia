@@ -129,6 +129,25 @@ type PoleFields = {
   aspect?: ExplanationAspect | null;
 };
 
+// True if the explanation was written from activations with the sign of `value`.
+function describesSign(explanation: PoleFields, value: number): boolean {
+  if (explanation.aspect === 'STEERING') {
+    return false;
+  }
+  return value < 0 ? explanation.pole === 'NEGATIVE' : !explanation.pole || explanation.pole === 'POSITIVE';
+}
+
+/**
+ * Explanations of the activations with the sign of `value` first. Otherwise keeps the order it was
+ * given, and changes nothing when `value` is undefined.
+ */
+export function matchingSignFirst<T extends PoleFields>(explanations: T[], value: number | undefined): T[] {
+  if (value === undefined) {
+    return explanations;
+  }
+  return [...explanations].sort((a, b) => Number(describesSign(b, value)) - Number(describesSign(a, value)));
+}
+
 /**
  * The explanation that describes an activation of `value`: one written from activations (not
  * steering) on the pole of its sign, where a negative pole is NEGATIVE and a positive one is
@@ -143,9 +162,8 @@ export function explanationForActivation<T extends PoleFields>(
     return undefined;
   }
   const fromActivations = explanations.filter((e) => e.aspect !== 'STEERING');
-  const onPole = (e: T) => (value < 0 ? e.pole === 'NEGATIVE' : !e.pole || e.pole === 'POSITIVE');
   return (
-    fromActivations.find(onPole) ??
+    fromActivations.find((e) => describesSign(e, value)) ??
     fromActivations.find((e) => e.pole === 'BOTH') ??
     fromActivations[0] ??
     explanations[0]

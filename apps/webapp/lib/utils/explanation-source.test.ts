@@ -5,6 +5,7 @@ import {
   formatMetadataKey,
   getExplanationBadge,
   hasMetadata,
+  matchingSignFirst,
   orderMetadataEntries,
   safeHttpUrl,
 } from './explanation-source';
@@ -108,6 +109,23 @@ describe('hasMetadata', () => {
 
   it('is true when one value is set', () => {
     expect(hasMetadata({ title: 'Wine Bottle' })).toBe(true);
+  });
+});
+
+describe('matchingSignFirst', () => {
+  const positive = { id: 'pos', pole: null, aspect: 'ACTIVATION' as const };
+  const negative = { id: 'neg', pole: 'NEGATIVE' as const, aspect: 'ACTIVATION' as const };
+  const steer = { id: 'steer', pole: 'NEGATIVE' as const, aspect: 'STEERING' as const };
+  const order = (value: number | undefined) =>
+    matchingSignFirst([steer, positive, negative], value).map((explanation) => explanation.id);
+
+  it('puts activation explanations of the sign first and keeps the rest in order', () => {
+    expect(order(-10.7)).toEqual(['neg', 'steer', 'pos']);
+    expect(order(2.9)).toEqual(['pos', 'steer', 'neg']);
+  });
+
+  it('changes nothing without a value', () => {
+    expect(order(undefined)).toEqual(['steer', 'pos', 'neg']);
   });
 });
 

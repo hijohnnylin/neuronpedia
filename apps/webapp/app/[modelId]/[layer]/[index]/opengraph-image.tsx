@@ -8,7 +8,14 @@ import { getSourceSet } from '@/lib/db/source';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
 import { NEXT_PUBLIC_URL } from '@/lib/env';
 import { makeActivationBackgroundColorWithDFA, replaceHtmlAnomalies } from '@/lib/utils/activations';
-import { applyNeuronDashboard, emptyNeuron, fetchNeuronDashboard } from '@/lib/utils/neuron-dashboards';
+import { getExplanationBadge, matchingSignFirst } from '@/lib/utils/explanation-source';
+import {
+  applyNeuronDashboard,
+  emptyNeuron,
+  fetchNeuronDashboard,
+  NeuronDashboardSide,
+  neuronDashboardSides,
+} from '@/lib/utils/neuron-dashboards';
 import { getSourceSetNameFromSource, isNeuronInModelRange, isNeuronLayerSource } from '@/lib/utils/source';
 import { Activation } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
@@ -25,13 +32,60 @@ export const contentType = 'image/png';
 
 // The image shows the top 3 activations.
 const IMAGE_ACTIVATIONS = 3;
+// The two-column layout of neurons with a negative and a positive side.
+const MAX_SIDE_EXPLANATION_LENGTH = 92;
+const SIDE_EXAMPLE_WIDTH = 40;
+
+const POSITIVE_RGB = '52, 211, 153';
+const NEGATIVE_RGB = '253, 164, 175';
 
 // The default OG font fails on Arabic-script text (satori Bidi ligature error), which breaks the response stream.
 const UNSUPPORTED_SCRIPT_REGEX =
   /[\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u0780-\u07BF\u0870-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
 
+// The image renderer draws these words as blank space: they are also names every JavaScript object has. A
+// zero-width space inside the word avoids that.
+const OBJECT_PROPERTY_WORDS_REGEX = new RegExp(
+  `\\b(${Object.getOwnPropertyNames(Object.prototype).join('|')})\\b`,
+  'g',
+);
+
 function ogText(str: string) {
-  return replaceHtmlAnomalies(str).replace(UNSUPPORTED_SCRIPT_REGEX, '?');
+  return replaceHtmlAnomalies(str)
+    .replace(UNSUPPORTED_SCRIPT_REGEX, '?')
+    .replace(OBJECT_PROPERTY_WORDS_REGEX, (word) => `${word[0]}\u200b${word.slice(1)}`);
+}
+
+// Tokens draw on one line: a carriage return left in one would stretch its whole row.
+function ogToken(str: string) {
+  return ogText(str).replace(/[↵\r\n]/g, ' ');
+}
+
+// Rough width of a token in characters: CJK and other full-width characters count as two.
+function tokenWidth(str: string) {
+  return Array.from(ogToken(str)).reduce((width, char) => width + (char > '\u2e7f' ? 2 : 1), 0);
+}
+
+// The [start, end) of the tokens around the peak that fit in maxWidth.
+function tokensAroundPeak(tokens: string[], peak: number, maxWidth: number): [number, number] {
+  let start = peak;
+  let end = peak + 1;
+  let width = tokenWidth(tokens[peak] ?? '');
+  let grew = true;
+  while (grew) {
+    grew = false;
+    if (start > 0 && width + tokenWidth(tokens[start - 1]) <= maxWidth) {
+      start -= 1;
+      width += tokenWidth(tokens[start]);
+      grew = true;
+    }
+    if (end < tokens.length && width + tokenWidth(tokens[end]) <= maxWidth) {
+      width += tokenWidth(tokens[end]);
+      end += 1;
+      grew = true;
+    }
+  }
+  return [start, end];
 }
 
 function makeFallbackImage(label: string) {
@@ -68,6 +122,8 @@ export default async function Image({ params }: { params: { modelId: string; lay
     }
     throw error;
   }
+  // For a neuron with file dashboards: its negative and positive side, the stronger one first.
+  let sides: NeuronDashboardSide[] = [];
   // A source set with file dashboards keeps stats and examples there, and its neurons may have no row.
   if (sourceSet.externalDashboardsUrl) {
     if (
@@ -90,9 +146,37 @@ export default async function Image({ params }: { params: { modelId: string; lay
       currentNeuron ?? emptyNeuron(params.modelId, params.layer, params.index, sourceSetName),
       dashboard,
     );
+    sides = neuronDashboardSides(dashboard, IMAGE_ACTIVATIONS);
   }
   if (!currentNeuron) {
     notFound();
+  }
+
+  // Only an explanation of that side: one of the other side would not match the examples below it.
+  function sideExplanation(peak: number) {
+    const explanation = matchingSignFirst(currentNeuron?.explanations ?? [], peak)[0];
+    const badgeKind = explanation && getExplanationBadge(explanation)?.kind;
+    if (!explanation || (badgeKind !== 'both' && badgeKind !== (peak < 0 ? 'negative' : undefined))) {
+      return '';
+    }
+    const text = ogText(explanation.description ?? '');
+    return text.length > MAX_SIDE_EXPLANATION_LENGTH
+      ? `${text.slice(0, MAX_SIDE_EXPLANATION_LENGTH).trimEnd()}…`
+      : text;
+  }
+  const sidesWithExplanations = sides.map((side) => ({ ...side, explanation: sideExplanation(side.peak) }));
+  // Explanations take the space of two rows of logits.
+  const maxLogitRows = sidesWithExplanations.some((side) => side.explanation) ? 5 : 7;
+
+  // Negative values are red and positive ones green, as on the dashboard page. Both signs share the scale of
+  // the example's peak token (its maxValue, which is negative in a negative example), so a weak value of the
+  // other sign stays faint.
+  function tokenBackground(activation: { maxValue?: number }, value: number) {
+    return makeActivationBackgroundColorWithDFA(
+      Math.abs(activation.maxValue || 0),
+      Math.abs(value),
+      value < 0 ? NEGATIVE_RGB : POSITIVE_RGB,
+    );
   }
 
   function makeColorRange(numColors: number) {
@@ -215,7 +299,7 @@ export default async function Image({ params }: { params: { modelId: string; lay
           </div>
           <div tw="flex flex-col text-[21px] leading-none">
             {currentNeuron?.neg_str.map((s, i) => {
-              if (i > 6) {
+              if (i >= maxLogitRows) {
                 return <div tw="hidden" key={i} />;
               }
               const ratio = Math.abs(currentNeuron?.neg_values[i]) / maxLogit;
@@ -254,7 +338,7 @@ export default async function Image({ params }: { params: { modelId: string; lay
           </div>
           <div tw="flex flex-col text-[21px] leading-none">
             {currentNeuron?.pos_str.map((s, i) => {
-              if (i > 6) {
+              if (i >= maxLogitRows) {
                 return <div tw="hidden" key={i} />;
               }
               const ratio = Math.abs(currentNeuron?.pos_values[i]) / maxLogit;
@@ -331,8 +415,44 @@ export default async function Image({ params }: { params: { modelId: string; lay
           )}
         </div>
       </div>
-      <div tw="flex flex-col mt-8 justify-start w-full">
-        {currentNeuron.activations?.map((activation, i) => {
+      {sidesWithExplanations.length > 0 && (
+        <div tw="flex flex-row mt-5 w-full">
+          {sidesWithExplanations.map(({ peak, examples, explanation }, sideIndex) => (
+            <div key={sideIndex} tw={`flex flex-col w-1/2 overflow-hidden ${sideIndex === 0 ? 'pr-4' : 'pl-4'}`}>
+              <div tw="flex flex-row text-2xl font-bold text-slate-600">
+                {peak < 0 ? 'Negative Activations' : 'Positive Activations'}
+                <span tw={`ml-3 ${peak < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  {`${peak < 0 ? '−' : '+'}${Math.abs(peak).toFixed(2)}`}
+                </span>
+              </div>
+              {explanation && <div tw="flex mt-1 text-[24px] leading-tight text-slate-900">{explanation}</div>}
+              <div tw="flex flex-col mt-2">
+                {examples.map((activation, i) => {
+                  const tokens = activation.tokens ?? [];
+                  const [start, end] = tokensAroundPeak(tokens, activation.maxValueTokenIndex ?? 0, SIDE_EXAMPLE_WIDTH);
+                  return (
+                    <div key={i} tw="flex text-[22px] mb-2">
+                      {tokens.slice(start, end).map((token, offset) => (
+                        <pre
+                          key={offset}
+                          tw="my-0 text-slate-700 py-[4px]"
+                          style={{
+                            backgroundImage: tokenBackground(activation, activation.values?.[start + offset] ?? 0),
+                          }}
+                        >
+                          {ogToken(token)}
+                        </pre>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div tw={`flex flex-col ${sides.length > 0 ? '' : 'mt-8'} justify-start w-full`}>
+        {(sides.length > 0 ? [] : currentNeuron.activations)?.map((activation, i) => {
           if (i > 2) {
             return <div key={i} />;
           }
@@ -365,7 +485,7 @@ export default async function Image({ params }: { params: { modelId: string; lay
                           }}
                           key={tokenIndex}
                         >
-                          {ogText(token).replaceAll('↵', ' ')}
+                          {ogToken(token)}
                         </pre>
                       </span>
                     );
@@ -391,21 +511,11 @@ export default async function Image({ params }: { params: { modelId: string; lay
                           tokenIndex === activation.dfaTargetIndex ? 'border-4 border-orange-400' : 'py-[4px]'
                         }`}
                         style={{
-                          backgroundImage: makeActivationBackgroundColorWithDFA(
-                            activation?.maxValue || 0,
-                            activation?.values ? activation?.values[tokenIndex] : 0,
-                            '52, 211, 153',
-                            // activation.dfaValues
-                            //   ? activation.dfaValues[tokenIndex]
-                            //   : 0,
-                            // activation.dfaMaxValue
-                            //   ? activation.dfaMaxValue
-                            //   : 0,
-                          ),
+                          backgroundImage: tokenBackground(activation, activation?.values?.[tokenIndex] ?? 0),
                         }}
                         key={tokenIndex}
                       >
-                        {ogText(token).replaceAll('↵', ' ')}
+                        {ogToken(token)}
                       </pre>
                     </span>
                   );

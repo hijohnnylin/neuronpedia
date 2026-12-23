@@ -19,9 +19,10 @@ import { useMoeNeuronInfo } from '@/lib/hooks/use-moe-neuron-info';
 import useNeuronDashboard from '@/lib/hooks/use-neuron-dashboard';
 import { NeuronDashboardDocs, NeuronDashboardDocsContext } from '@/lib/hooks/use-neuron-dashboard-doc';
 import { CIRCUIT_SPARSITY_MODELS } from '@/lib/utils/circuit-sparsity';
+import { matchingSignFirst } from '@/lib/utils/explanation-source';
 import { FeatureCompareLinks, getComparePath } from '@/lib/utils/feature-compare';
 import { signedLogHistogram } from '@/lib/utils/neuron-dashboard-histogram';
-import { applyNeuronDashboard } from '@/lib/utils/neuron-dashboards';
+import { applyNeuronDashboard, neuronDashboardPeak } from '@/lib/utils/neuron-dashboards';
 import { getFeaturePath } from '@/lib/utils/neuron-identifier';
 import { neuronHasVectorInDatabase, shouldHideBreadcrumbsAndSelectorForNeuronVector } from '@/lib/utils/neuron-vector';
 import {
@@ -120,6 +121,10 @@ export default function FeatureDashboard({
       externalDashboard.status === 'ready' && externalDashboard.dashboard.record
         ? signedLogHistogram(externalDashboard.dashboard.record)
         : undefined,
+    [externalDashboard],
+  );
+  const peakValue = useMemo(
+    () => (externalDashboard.status === 'ready' ? neuronDashboardPeak(externalDashboard.dashboard) : undefined),
     [externalDashboard],
   );
   const tokenListGroups = useMemo(() => groupTokenLists(currentNeuron?.tokenLists || []), [currentNeuron?.tokenLists]);
@@ -393,6 +398,7 @@ export default function FeatureDashboard({
             tokenListGroups={embed ? [] : tokenListGroups}
             shownTokenList={shownTokenList}
             onShowTokenList={showTokenList}
+            peakValue={peakValue}
           />
 
           {/* === COS SIM */}
@@ -432,7 +438,7 @@ export default function FeatureDashboard({
                   {currentNeuron &&
                     currentNeuron.explanations &&
                     currentNeuron.explanations.length > 0 &&
-                    currentNeuron.explanations[0]?.description}
+                    matchingSignFirst(currentNeuron.explanations, peakValue)[0]?.description}
                 </div>
               )}
               <a

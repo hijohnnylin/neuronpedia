@@ -20,7 +20,9 @@ import {
   neuronByteRange,
   NeuronDashboardError,
   neuronDashboardExtremes,
+  neuronDashboardPeak,
   NeuronDashboardRecord,
+  neuronDashboardSides,
   npyDataOffset,
   recordToNeuronDashboard,
 } from './neuron-dashboards';
@@ -152,6 +154,32 @@ describe('recordToNeuronDashboard', () => {
       top: undefined,
       bottom: undefined,
     });
+  });
+
+  it('leads with the side whose top example is further from zero', () => {
+    const withPeaks = (top: number, bottom: number) =>
+      recordToNeuronDashboard(
+        {
+          ...record,
+          top: [{ ...record.top[0], act: top }],
+          bottom: [{ ...record.bottom[0], act: bottom }],
+        },
+        vocabArray,
+        ids,
+      );
+    expect(neuronDashboardPeak(withPeaks(2.9, -10.7))).toBe(-10.7);
+    expect(neuronDashboardPeak(withPeaks(5.6, -1.2))).toBe(5.6);
+    expect(neuronDashboardPeak(withPeaks(3, -3))).toBe(3);
+    expect(neuronDashboardPeak({ ...dashboard, record: null })).toBeUndefined();
+  });
+
+  it('gives both sides with their strongest examples, the stronger side first', () => {
+    const sides = neuronDashboardSides(dashboard, 2);
+    const byPeak = (peak: number) => sides.find((side) => Math.sign(side.peak) === Math.sign(peak));
+    expect(byPeak(-1)?.examples.map((a) => a.maxValue)).toEqual(record.bottom.slice(0, 2).map((e) => e.act));
+    expect(byPeak(1)?.examples.map((a) => a.maxValue)).toEqual(record.top.slice(0, 2).map((e) => e.act));
+    expect(sides[0].peak).toBe(neuronDashboardPeak(dashboard));
+    expect(neuronDashboardSides({ ...dashboard, record: null }, 2)).toEqual([]);
   });
 
   it('gives a neuron with no row every list FeatureStats reads', () => {

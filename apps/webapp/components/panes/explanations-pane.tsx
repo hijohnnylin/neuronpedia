@@ -18,7 +18,7 @@ import {
   EXPLANATIONTYPE_HUMAN,
   hasNegativeVersion,
 } from '@/lib/utils/autointerp';
-import { externalFirst } from '@/lib/utils/explanation-source';
+import { externalFirst, matchingSignFirst } from '@/lib/utils/explanation-source';
 import { getNlaSaeFormat } from '@/lib/utils/nla';
 import { responseErrorMessage } from '@/lib/utils/response-error';
 import { SAEFormat } from '@/lib/utils/saelens';
@@ -68,6 +68,7 @@ export default function ExplanationsPane({
   tokenListGroups = [],
   shownTokenList,
   onShowTokenList,
+  peakValue,
 }: {
   currentNeuron: NeuronWithPartialRelations | undefined;
   setCurrentNeuron: (neuron: NeuronWithPartialRelations) => void;
@@ -75,7 +76,10 @@ export default function ExplanationsPane({
   tokenListGroups?: TokenListGroup[];
   shownTokenList?: string;
   onShowTokenList?: (key: string) => void;
+  // The neuron's strongest example value. Explanations of that sign come first.
+  peakValue?: number;
 }) {
+  const shownExplanations = externalFirst(matchingSignFirst(currentNeuron?.explanations || [], peakValue));
   const tokenListKeyFor = (explanation: ExplanationPartialWithRelations) =>
     onShowTokenList ? tokenListKeyForExplanation(tokenListGroups, explanation) : undefined;
   function showTokenListFor(explanation: ExplanationPartialWithRelations, e: React.MouseEvent<HTMLElement>) {
@@ -350,7 +354,7 @@ export default function ExplanationsPane({
       ) : (
         <div className="relative">
           <div className="divide-y-slate-100 my-0 flex flex-col divide-y">
-            {externalFirst(currentNeuron.explanations).map((explanation, explanationIndex) => (
+            {shownExplanations.map((explanation, explanationIndex) => (
               <div
                 key={explanation.id}
                 className={`transition-all ${

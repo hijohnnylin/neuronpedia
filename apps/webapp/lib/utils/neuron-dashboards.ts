@@ -305,6 +305,42 @@ export function neuronDashboardExtremes(
   return { top: find(`${prefix}-top-0`), bottom: find(`${prefix}-bottom-0`) };
 }
 
+// The peak value of the side with the stronger top example: negative when the most negative example is
+// further from zero than the most positive one. Undefined for feature records, which have no sides.
+export function neuronDashboardPeak(dashboard: NeuronDashboard): number | undefined {
+  if (!dashboard.record) {
+    return undefined;
+  }
+  const top = dashboard.record.top[0]?.act ?? 0;
+  const bottom = dashboard.record.bottom[0]?.act ?? 0;
+  return Math.abs(Math.min(bottom, 0)) > top ? bottom : top;
+}
+
+export type NeuronDashboardSide = {
+  // The value of the side's strongest example, negative on the negative side.
+  peak: number;
+  // Strongest first.
+  examples: ActivationPartialWithRelations[];
+};
+
+// The negative and positive sides with their n strongest examples, the stronger side first. A side without
+// examples is left out. Empty for feature records, which have no sides.
+export function neuronDashboardSides(dashboard: NeuronDashboard, n: number): NeuronDashboardSide[] {
+  if (!dashboard.record) {
+    return [];
+  }
+  return [NEURON_DASHBOARD_TOP_DATA_SOURCE, NEURON_DASHBOARD_BOTTOM_DATA_SOURCE]
+    .map((side) => {
+      const examples = dashboard.activations
+        .filter((activation) => activation.dataSource === side)
+        .sort((a, b) => Math.abs(b.maxValue ?? 0) - Math.abs(a.maxValue ?? 0))
+        .slice(0, n);
+      return { peak: examples[0]?.maxValue ?? 0, examples };
+    })
+    .filter((side) => side.examples.length > 0)
+    .sort((a, b) => Math.abs(b.peak) - Math.abs(a.peak));
+}
+
 // A neuron with no database row. The dashboard does not set every field, and FeatureStats reads them all.
 export function emptyNeuron(
   modelId: string,
