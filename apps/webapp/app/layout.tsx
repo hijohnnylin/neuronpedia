@@ -5,6 +5,7 @@ import AuthProvider from '@/components/provider/auth-provider';
 import { Providers } from '@/components/provider/providers';
 import { TurnstileProvider } from '@/components/provider/turnstile-provider';
 import SimilarityMatrixModal from '@/components/similarity-matrix-modal';
+import StuckNavigationFix from '@/components/stuck-navigation-fix';
 import Toast from '@/components/toast';
 import { getGlobalCatalog } from '@/lib/db/global-catalog';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
@@ -106,6 +107,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               initialExplanationScoreTypes={explanationScoreTypes}
               initialExplanationScoreModelTypes={explanationScoreModelTypes}
             >
+              <StuckNavigationFix />
               <Toast />
               {!isEmbed && (
                 <Suspense fallback="">

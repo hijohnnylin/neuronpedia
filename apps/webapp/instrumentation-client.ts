@@ -12,7 +12,11 @@ import {
 } from '@/sentry-client-filters';
 import * as Sentry from '@sentry/nextjs';
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export function onRouterTransitionStart(url: string, navigationType: string) {
+  Sentry.captureRouterTransitionStart(url, navigationType);
+  // For StuckNavigationFix. An event, because this file and the pages are separate bundles in dev.
+  window.dispatchEvent(new CustomEvent('navigation-start', { detail: url }));
+}
 
 // Must be NEXT_PUBLIC_: this file is bundled for the browser, and Next only inlines env vars
 // carrying that prefix. Reading the bare `SENTRY_DSN` here leaves `dsn` undefined in every
