@@ -1,38 +1,65 @@
 import BreadcrumbsComponent from '@/components/breadcrumbs-component';
+import PageContentsList from '@/components/page-contents-list';
 import BrowserPane from '@/components/panes/browser-pane/browser-pane';
-import JumpToPane from '@/components/panes/jump-to-pane';
 import SAEEvalsPane from '@/components/panes/sae-evals-pane/sae-evals-pane';
+import SaeLensConfigPane from '@/components/panes/saelens-config-pane';
 import SearchExplanationsPane from '@/components/panes/search-explanations-pane';
 import SearchInferenceSourcePane from '@/components/panes/search-inference-source-pane';
 import SearchTopkByTokenPane from '@/components/panes/search-topk-by-token-pane';
 import SourceSimilarityMatrixPane from '@/components/panes/source-similarity-matrix-pane';
 import UmapPane from '@/components/panes/umap-pane';
-import { BreadcrumbItem, BreadcrumbLink } from '@/components/shadcn/breadcrumbs';
-import { getVisibilityBadge } from '@/components/visibility-badge';
+import { BreadcrumbLink } from '@/components/shadcn/breadcrumbs';
 import { DEMO_MODE } from '@/lib/env';
-import { getLayerNumAsStringFromSource, saeHasConfig } from '@/lib/utils/source';
+import { getLoopedNeuronLayerTitle, LOOPED_TRANSFORMERS_RELEASE } from '@/lib/utils/looped-transformers';
+import { getLayerNumAsStringFromSource, isNeuronLayerSource, saeHasConfig } from '@/lib/utils/source';
 import {
   EvalWithPartialRelations,
   SourceReleaseWithRelations,
   SourceWithPartialRelations,
   SourceWithRelations,
 } from '@/prisma/generated/zod';
-import { Visibility } from '@prisma/client';
+import { SourceRelease } from '@prisma/client';
 import Link from 'next/link';
-import SaeLensConfigPane from '../../../components/panes/saelens-config-pane';
+import { PageSection, SourceHero, SourceReleasesPanel } from './source-page-parts';
 
 export default function PageSource({
   source,
+  releases,
   simMatrix,
   simMatrixDemo,
 }: {
   source: SourceWithRelations;
+  releases: SourceRelease[];
   simMatrix?: string;
   simMatrixDemo?: string;
 }) {
   const release = source.set && source.set.releases ? source.set.releases : null;
   // Dashboards in files (R2) have no SAE evals.
   const hasExternalDashboards = Boolean(source.set?.externalDashboardsUrl);
+
+  const title =
+    release?.name === LOOPED_TRANSFORMERS_RELEASE && isNeuronLayerSource(source.id)
+      ? getLoopedNeuronLayerTitle(source.set?.model.displayName || source.modelId, source.id)
+      : `${source.modelId} · ${source.id}`;
+
+  const showConfig = saeHasConfig(source as SourceWithPartialRelations);
+  const showEvals = !DEMO_MODE && !hasExternalDashboards;
+  // What the contents list and #links go to, in page order.
+  const sections = [
+    ...(releases.length > 0 ? [{ id: 'releases', label: releases.length === 1 ? 'Release' : 'Releases' }] : []),
+    ...(source.set?.similarityMatrixEnabled ? [{ id: 'similarity-matrix', label: 'Similarity Matrix' }] : []),
+    ...(showConfig ? [{ id: 'configuration', label: 'Configuration' }] : []),
+    ...(source.inferenceEnabled
+      ? [
+          { id: 'search-inference', label: 'Search via Inference' },
+          { id: 'search-topk-by-token', label: 'Search TopK by Token' },
+        ]
+      : []),
+    ...(source.hasUmap ? [{ id: 'umap', label: 'UMAP' }] : []),
+    ...(source.hasDashboards ? [{ id: 'browse', label: 'Browse' }] : []),
+    ...(showEvals ? [{ id: 'sae-evaluations', label: 'SAE Evaluations' }] : []),
+    { id: 'search-explanations', label: 'Search Explanations' },
+  ];
 
   return (
     <div className="flex w-full flex-col items-center pb-10">
@@ -56,7 +83,7 @@ export default function PageSource({
                 {source.set?.type}
               </BreadcrumbLink>
             ) : (
-              <BreadcrumbItem key={2}>{source.set?.type}</BreadcrumbItem>
+              source.set?.type
             ),
             <BreadcrumbLink key={3} href={`/${source.modelId}/${source.id}`}>
               {source.id.toUpperCase()}
@@ -65,106 +92,86 @@ export default function PageSource({
         />
       )}
 
-      <div className="flex w-full flex-row items-center justify-center border-b border-slate-200 py-6">
-        <div className="flex w-full max-w-screen-lg flex-row items-center justify-between">
-          <div className="flex flex-col items-start">
-            {source.visibility !== Visibility.PUBLIC && (
-              <div className="pb-1">{getVisibilityBadge(source.visibility)}</div>
-            )}
-            <div className="text-2xl font-bold text-slate-900">
-              {source.modelId} · {source.id}
-            </div>
-            <div className="mt-2 text-sm font-normal text-slate-500">
-              Source from{' '}
-              <Link
-                prefetch={false}
-                href={`/${source.set?.releases?.name}`}
-                className="text-sky-700 hover:text-sky-600 hover:underline"
-              >
-                {source.set?.releases?.name}
-              </Link>{' '}
-              ·{' '}
-              {source.hasDashboards ? (
-                <Link
-                  prefetch={false}
-                  href={`/${source.modelId}/${source.set?.name}`}
-                  className="text-sky-700 hover:text-sky-600 hover:underline"
-                >
-                  {source.set?.type}
-                </Link>
-              ) : (
-                <span className="">{source.set?.type} </span>
-              )}{' '}
-              · Layer {getLayerNumAsStringFromSource(source.id)}
-            </div>
-          </div>
-          {source.hasDashboards && (
-            <div className="flex flex-row justify-end gap-x-3">
-              <JumpToPane
-                defaultModelId={source.modelId}
-                defaultSourceSetName={source.set?.name}
-                defaultSourceId={source.id}
-                vertical
-                filterToFeaturedReleases={false}
-                showRandomFeature={false}
-                showTitleAndCard={false}
-                showModel={false}
-              />
-            </div>
-          )}
-        </div>
-      </div>
+      <SourceHero title={title} visibility={source.visibility}>
+        {source.hasDashboards ? (
+          <Link
+            prefetch={false}
+            href={`/${source.modelId}/${source.set?.name}`}
+            className="text-sky-700 hover:text-sky-600 hover:underline"
+          >
+            {source.set?.type}
+          </Link>
+        ) : (
+          source.set?.type
+        )}{' '}
+        · Layer {getLayerNumAsStringFromSource(source.id)}
+      </SourceHero>
 
-      <div className="flex w-full max-w-screen-xl flex-col items-center pb-5 pt-6 text-slate-700">
-        <div className="flex w-full flex-col items-stretch justify-center gap-x-3 gap-y-6">
-          {source.set?.similarityMatrixEnabled && (
+      {/* The width leaves a gutter once the window is narrower than the max width. */}
+      <div className="relative flex w-full max-w-screen-lg flex-col items-center gap-y-6 pb-5 pt-6 text-slate-700 sm:w-[calc(100%-1.5rem)]">
+        <PageContentsList sections={sections} />
+
+        {releases.length > 0 && (
+          <PageSection id="releases">
+            <SourceReleasesPanel
+              releases={releases}
+              modelId={source.modelId}
+              sourceSetName={source.set?.name || ''}
+              sourceId={source.id}
+              showJumpTo={source.hasDashboards}
+            />
+          </PageSection>
+        )}
+
+        {source.set?.similarityMatrixEnabled && (
+          <PageSection id="similarity-matrix">
             <SourceSimilarityMatrixPane
               source={source}
               initialSimMatrixText={simMatrix}
               initialSimMatrixDemo={simMatrixDemo}
             />
-          )}
+          </PageSection>
+        )}
 
-          {saeHasConfig(source as SourceWithPartialRelations) && (
-            <div className="flex w-full flex-col items-center justify-center">
-              <div className="w-full max-w-screen-lg">
-                <SaeLensConfigPane inSAEPage sae={source as SourceWithPartialRelations} />
-              </div>
-            </div>
-          )}
+        {showConfig && (
+          <PageSection id="configuration">
+            <SaeLensConfigPane inSAEPage sae={source as SourceWithPartialRelations} />
+          </PageSection>
+        )}
 
-          {source.inferenceEnabled && (
+        {source.inferenceEnabled && (
+          <PageSection id="search-inference">
             <SearchInferenceSourcePane
               model={source.set?.model}
               sourceSetName={source.set?.name || ''}
               initialSelectedLayers={[source.id]}
             />
-          )}
+          </PageSection>
+        )}
 
-          {source.inferenceEnabled && (
-            <div className="flex w-full items-center justify-center">
-              <div className="flex w-full max-w-screen-lg">
-                <SearchTopkByTokenPane modelId={source.modelId} source={source.id} showResultsInNewPage />
-              </div>
-            </div>
-          )}
+        {source.inferenceEnabled && (
+          <PageSection id="search-topk-by-token">
+            <SearchTopkByTokenPane modelId={source.modelId} source={source.id} showResultsInNewPage hideBosAndSort />
+          </PageSection>
+        )}
 
-          {source.hasUmap && (
-            <div className="w-full">
-              <UmapPane
-                showModel
-                defaultModelId={source.modelId}
-                defaultSourceSet={source.set?.name || ''}
-                defaultLayer={source.id || ''}
-                release={release as SourceReleaseWithRelations}
-                filterToRelease={release?.name || ''}
-                releaseMultipleUmapSAEs={release?.defaultUmapSourceIds || []}
-                newWindowOnSaeChange={false}
-              />
-            </div>
-          )}
+        {source.hasUmap && (
+          <PageSection id="umap" className="hidden sm:-mt-3 sm:block">
+            <UmapPane
+              showModel
+              defaultModelId={source.modelId}
+              defaultSourceSet={source.set?.name || ''}
+              defaultLayer={source.id || ''}
+              release={release as SourceReleaseWithRelations}
+              filterToRelease={release?.name || ''}
+              releaseMultipleUmapSAEs={release?.defaultUmapSourceIds || []}
+              newWindowOnSaeChange={false}
+            />
+          </PageSection>
+        )}
 
-          {source.hasDashboards && (
+        {source.hasDashboards && (
+          <PageSection id="browse" className="hidden sm:block">
             <BrowserPane
               modelId={source.modelId}
               sourceSet={source.set?.name || ''}
@@ -172,28 +179,28 @@ export default function PageSource({
               showModel
               filterToRelease={release?.name || ''}
             />
-          )}
+          </PageSection>
+        )}
 
-          {!DEMO_MODE && !hasExternalDashboards && (
+        {showEvals && (
+          <PageSection id="sae-evaluations">
             <SAEEvalsPane
               sae={source as SourceWithPartialRelations}
               evals={source.evals as EvalWithPartialRelations[]}
             />
-          )}
+          </PageSection>
+        )}
 
-          <div className="flex w-full items-center justify-center">
-            <div className="flex w-full max-w-screen-lg">
-              <SearchExplanationsPane
-                initialModelId={source.modelId}
-                initialSourceSetName={source.set?.name || ''}
-                initialSelectedLayers={[source.id]}
-                filterToRelease={release as SourceReleaseWithRelations}
-                defaultTab="bySource"
-                showTabs={false}
-              />
-            </div>
-          </div>
-        </div>
+        <PageSection id="search-explanations">
+          <SearchExplanationsPane
+            initialModelId={source.modelId}
+            initialSourceSetName={source.set?.name || ''}
+            initialSelectedLayers={[source.id]}
+            filterToRelease={release as SourceReleaseWithRelations}
+            defaultTab="bySource"
+            showTabs={false}
+          />
+        </PageSection>
       </div>
     </div>
   );

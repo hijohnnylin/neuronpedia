@@ -31,6 +31,7 @@ export default function ActivationsList({
   activationItemClassName,
   showSteerButton = true,
   showTestField = true,
+  onlyColumn,
 }: {
   feature?: NeuronWithPartialRelations;
   activations: ActivationPartialWithRelations[] | void;
@@ -49,6 +50,8 @@ export default function ActivationsList({
   activationItemClassName?: string;
   showSteerButton?: boolean;
   showTestField?: boolean;
+  // In the two-column layout, show just this column.
+  onlyColumn?: 'top' | 'bottom';
 }) {
   const { getSourceSet, user } = useGlobalContext();
   // The feature's own source set where it was loaded with one: the global catalog leaves out private models
@@ -83,7 +86,7 @@ export default function ActivationsList({
     () => bottomItems.reduce((min, act) => Math.min(min, act.minValue ?? Math.min(0, ...(act.values || []))), 0),
     [bottomItems],
   );
-  const activeMobileColumn = mobileColumn ?? (Math.abs(bottomPeak) > topPeak ? 'bottom' : 'top');
+  const activeMobileColumn = onlyColumn ?? mobileColumn ?? (Math.abs(bottomPeak) > topPeak ? 'bottom' : 'top');
 
   // A header where a new interval starts in a column. Rows without bins get none.
   function columnIntervalHeader(list: ActivationPartialWithRelations[], i: number, column: 'top' | 'bottom') {
@@ -401,7 +404,7 @@ export default function ActivationsList({
           // Two-column layout: negative and positive activations
           <div className="flex flex-col gap-x-0 @[480px]:flex-row">
             {/* Narrow (a phone, or a compare column too narrow for two): one column at a time, picked with tabs */}
-            <div className="border-b bg-white px-2 py-1.5 @[480px]:hidden">
+            <div className={`border-b bg-white px-2 py-1.5 @[480px]:hidden ${onlyColumn ? 'hidden' : ''}`}>
               <div className="flex flex-row overflow-hidden rounded-md border border-sky-600">
                 {(['bottom', 'top'] as const).map((column) => (
                   <button
@@ -421,8 +424,12 @@ export default function ActivationsList({
               </div>
             </div>
             {/* Right column: Bottom activations (lowest to highest). min-w-0 keeps both columns the same width. */}
-            <div className={`min-w-0 flex-1 ${activeMobileColumn === 'bottom' ? '' : 'hidden @[480px]:block'}`}>
-              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 @[480px]:flex">
+            <div
+              className={`min-w-0 flex-1 ${activeMobileColumn === 'bottom' ? '' : onlyColumn ? 'hidden' : 'hidden @[480px]:block'}`}
+            >
+              <div
+                className={`${onlyColumn ? 'flex' : 'hidden @[480px]:flex'} flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600`}
+              >
                 <div className="rounded-sm bg-rose-400 px-1 py-[1px]">Negative</div> Activations
               </div>
               {bottomItems.length === 0 ? (
@@ -467,9 +474,11 @@ export default function ActivationsList({
             </div>
             {/* Left column: Top activations (highest to lowest) */}
             <div
-              className={`min-w-0 flex-1 border-r border-slate-200 ${activeMobileColumn === 'top' ? '' : 'hidden @[480px]:block'}`}
+              className={`min-w-0 flex-1 ${onlyColumn ? '' : 'border-r border-slate-200'} ${activeMobileColumn === 'top' ? '' : onlyColumn ? 'hidden' : 'hidden @[480px]:block'}`}
             >
-              <div className="hidden flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600 @[480px]:flex">
+              <div
+                className={`${onlyColumn ? 'flex' : 'hidden @[480px]:flex'} flex-row items-center gap-x-1 bg-slate-100 px-3 py-2 font-mono text-[10px] font-bold uppercase text-slate-600`}
+              >
                 <div className="rounded-sm bg-emerald-400 px-1 py-[1px]">Positive</div> Activations
               </div>
               {topItems.length === 0 ? (

@@ -10,6 +10,12 @@ import InferenceActivationAllProvider from '@/components/provider/inference-acti
 import { Button } from '@/components/shadcn/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/shadcn/card';
 import { SearchExplanationsType } from '@/lib/utils/general';
+import {
+  getJumpToFeatureIndex,
+  INKLING_MODEL_ID,
+  LOOPED_TRANSFORMERS_JUMP_TO,
+  LOOPED_TRANSFORMERS_START_LAYER,
+} from '@/lib/utils/looped-transformers';
 import { NEURONS_RELEASE, NEURONS_SOURCESET } from '@/lib/utils/source';
 import { SourceReleaseWithPartialRelations } from '@/prisma/generated/zod';
 import { useRouter } from '@bprogress/next';
@@ -24,7 +30,8 @@ export type NeuronModelRow = {
 };
 
 const LABEL_CLASS = 'mb-0.5 font-sans text-[10px] font-medium uppercase text-slate-500';
-const DEFAULT_MODEL_ID = 'qwen3-8b';
+// The page starts on the first of these that it lists.
+const START_MODEL_IDS = [INKLING_MODEL_ID, 'qwen3-8b'];
 
 export default function NeuronsHome({
   release,
@@ -35,7 +42,12 @@ export default function NeuronsHome({
 }) {
   const router = useRouter();
   const defaultModel =
-    models.find((m) => m.modelId === DEFAULT_MODEL_ID) || models.find((m) => m.searchable) || models[0];
+    START_MODEL_IDS.map((id) => models.find((m) => m.modelId === id)).find(Boolean) ||
+    models.find((m) => m.searchable) ||
+    models[0];
+  const startLayer = (layer: string) =>
+    defaultModel?.modelId === INKLING_MODEL_ID && defaultModel.layers.includes(layer) ? layer : defaultModel?.layers[0];
+  const jumpToLayer = startLayer(LOOPED_TRANSFORMERS_JUMP_TO.layer) || '';
   const searchModel = defaultModel?.searchable ? defaultModel : models.find((m) => m.searchable);
   const [jumpModelId, setJumpModelId] = useState(defaultModel?.modelId || '');
   // Search by release runs on the server, so it needs the neurons source sets to be in this release.
@@ -86,7 +98,7 @@ export default function NeuronsHome({
             </div>
             <JumpToSAE
               modelId={defaultModel.modelId}
-              layer={defaultModel.layers[0]}
+              layer={jumpToLayer}
               filterToRelease={NEURONS_RELEASE}
               filterToFeaturedReleases={false}
             />
@@ -97,7 +109,8 @@ export default function NeuronsHome({
                 filterToRelease={NEURONS_RELEASE}
                 defaultModelId={defaultModel.modelId}
                 defaultSourceSet={NEURONS_SOURCESET}
-                defaultSource={defaultModel.layers[0]}
+                defaultSource={jumpToLayer}
+                defaultIndex={getJumpToFeatureIndex(defaultModel.modelId, jumpToLayer)}
                 filterToPublic
                 filterToFeaturedReleases={false}
                 openInNewTab={false}
@@ -140,7 +153,7 @@ export default function NeuronsHome({
           <BrowserPane
             modelId={defaultModel.modelId}
             sourceSet={NEURONS_SOURCESET}
-            layer={defaultModel.layers[0]}
+            layer={startLayer(LOOPED_TRANSFORMERS_START_LAYER) || ''}
             showModel
             filterToRelease={NEURONS_RELEASE}
           />

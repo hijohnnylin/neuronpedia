@@ -10,7 +10,12 @@ import useWindowSize from '@/lib/hooks/use-window-size';
 import { explanationForActivation } from '@/lib/utils/explanation-source';
 import { SearchTopKResult } from '@/lib/utils/inference';
 import { INFERENCE_EXAMPLE_TEXTS } from '@/lib/utils/inference-example-texts';
-import { getFirstSourceSetForModel, getSourceSetNameFromSource, sourceSetIgnoresDensity } from '@/lib/utils/source';
+import {
+  getFirstSourceSetForModel,
+  getSourceSetNameFromSource,
+  isNeuronLayerSource,
+  sourceSetIgnoresDensity,
+} from '@/lib/utils/source';
 import { Visibility } from '@prisma/client';
 import * as Slider from '@radix-ui/react-slider';
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
@@ -43,6 +48,7 @@ export default function SearchTopkByToken({
   filterModelsToRelease,
   hideSettings = false,
   showResultsInNewPage = false,
+  hideBosAndSort = false,
 }: {
   initialModelId?: string;
   initialSource?: string;
@@ -53,6 +59,7 @@ export default function SearchTopkByToken({
   filterModelsToRelease?: string;
   hideSettings?: boolean;
   showResultsInNewPage?: boolean;
+  hideBosAndSort?: boolean;
 }) {
   // Use a ref to track initialization state - won't trigger re-renders
   const isInitializedRef = useRef(false);
@@ -141,7 +148,7 @@ export default function SearchTopkByToken({
 
   function getSortedFeatures(feats: TopKFeature[]) {
     if (sortBy === 'strength') {
-      return feats.toSorted((a, b) => b.activation_value - a.activation_value);
+      return feats.toSorted((a, b) => Math.abs(b.activation_value) - Math.abs(a.activation_value));
     }
     if (sortBy === 'frequency') {
       return feats.toSorted((a, b) => b.frequency - a.frequency);
@@ -154,29 +161,30 @@ export default function SearchTopkByToken({
 
   useEffect(() => {
     if (topkResult) {
-      let toSet: TopKFeature[] = [];
+      // One entry per feature, with its strongest activation on any token. A neuron can match on its negative side, so
+      // strength is the distance from zero.
+      const byIndex = new Map<number, TopKFeature>();
       topkResult.results.forEach((result) => {
         result.topFeatures.forEach((feature) => {
-          toSet.push({
-            feature: feature.feature as NeuronWithPartialRelations,
-            activation_value: feature.activationValue,
-            frequency: 1,
-            index: feature.featureIndex,
-          });
+          const seen = byIndex.get(feature.featureIndex);
+          if (!seen) {
+            byIndex.set(feature.featureIndex, {
+              feature: feature.feature as NeuronWithPartialRelations,
+              activation_value: feature.activationValue,
+              frequency: 1,
+              index: feature.featureIndex,
+            });
+            return;
+          }
+          seen.frequency += 1;
+          if (Math.abs(feature.activationValue) > Math.abs(seen.activation_value)) {
+            seen.activation_value = feature.activationValue;
+          }
         });
       });
+      const toSet = Array.from(byIndex.values());
 
-      // set the frequency, which is the number of times that index appears
-      toSet = toSet.map((f) => {
-        f.frequency = toSet.filter((f2) => f2.index === f.index).length;
-        return f;
-      });
-
-      // deduplicate by toSet.index
-      toSet = toSet.filter((v, i, a) => a.findIndex((t) => t.index === v.index) === i);
-
-      // get the max activating value
-      setMaxAct(Math.max(...toSet.map((f) => f.activation_value)));
+      setMaxAct(Math.max(...toSet.map((f) => Math.abs(f.activation_value))));
       setTopkFeatures(getSortedFeatures(toSet));
     }
   }, [topkResult]);
@@ -268,6 +276,9 @@ export default function SearchTopkByToken({
     // Mark initialization as complete - for all future renders
     isInitializedRef.current = true;
   }, []);
+
+  const shownTokenIndex = lockedTokenIndex > -1 ? lockedTokenIndex : hoveredTokenIndex;
+  const shownToken = topkResult?.results[shownTokenIndex];
 
   return (
     <div className="mt-0 flex h-full w-full flex-col items-center justify-center gap-y-0 pt-0 sm:flex-row">
@@ -430,69 +441,73 @@ export default function SearchTopkByToken({
             </div>
           </div>
 
-          <ToggleGroup.Root
-            className="inline-flex flex-1 overflow-hidden rounded-md border border-slate-300 bg-slate-300 px-0 py-0"
-            type="single"
-            defaultValue={initialIgnoreBos ? 'ignore' : 'show'}
-            value={ignoreBos ? 'ignore' : 'show'}
-            onValueChange={(value) => {
-              setIgnoreBos(value === 'ignore');
-            }}
-            aria-label="Show results where the max token was the BOS token"
-          >
-            <ToggleGroup.Item
-              key="show"
-              className="flex-1 rounded-r-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-              value="show"
-              aria-label="show"
-            >
-              Show BOS
-            </ToggleGroup.Item>
-            <ToggleGroup.Item
-              key="ignore"
-              className="flex-1 rounded-l-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-              value="ignore"
-              aria-label="ignore"
-            >
-              Hide BOS
-            </ToggleGroup.Item>
-          </ToggleGroup.Root>
+          {!hideBosAndSort && (
+            <>
+              <ToggleGroup.Root
+                className="inline-flex flex-1 overflow-hidden rounded-md border border-slate-300 bg-slate-300 px-0 py-0"
+                type="single"
+                defaultValue={initialIgnoreBos ? 'ignore' : 'show'}
+                value={ignoreBos ? 'ignore' : 'show'}
+                onValueChange={(value) => {
+                  setIgnoreBos(value === 'ignore');
+                }}
+                aria-label="Show results where the max token was the BOS token"
+              >
+                <ToggleGroup.Item
+                  key="show"
+                  className="flex-1 rounded-r-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                  value="show"
+                  aria-label="show"
+                >
+                  Show BOS
+                </ToggleGroup.Item>
+                <ToggleGroup.Item
+                  key="ignore"
+                  className="flex-1 rounded-l-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                  value="ignore"
+                  aria-label="ignore"
+                >
+                  Hide BOS
+                </ToggleGroup.Item>
+              </ToggleGroup.Root>
 
-          <ToggleGroup.Root
-            className="inline-flex flex-1 overflow-hidden rounded-md border border-slate-300 bg-slate-300 px-0 py-0"
-            type="single"
-            defaultValue={sortBy}
-            value={sortBy}
-            onValueChange={(value) => {
-              setSortBy(value as 'frequency' | 'strength' | 'density');
-            }}
-            aria-label="Sort neurons by frequency or max activation"
-          >
-            <ToggleGroup.Item
-              key="frequency"
-              className="flex-1 rounded-r-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-              value="frequency"
-              aria-label="frequency"
-            >
-              Sort by Frequency
-            </ToggleGroup.Item>
-            <ToggleGroup.Item
-              key="strength"
-              className="flex-1 rounded-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-              value="strength"
-              aria-label="strength"
-            >
-              Sort by Max Act
-            </ToggleGroup.Item>
-            <ToggleGroup.Item
-              key="density"
-              className="flex-1 rounded-l-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-              value="density"
-              aria-label="density"
-            >
-              Sort by Density
-            </ToggleGroup.Item>
-          </ToggleGroup.Root>
+              <ToggleGroup.Root
+                className="inline-flex flex-1 overflow-hidden rounded-md border border-slate-300 bg-slate-300 px-0 py-0"
+                type="single"
+                defaultValue={sortBy}
+                value={sortBy}
+                onValueChange={(value) => {
+                  setSortBy(value as 'frequency' | 'strength' | 'density');
+                }}
+                aria-label="Sort neurons by frequency or max activation"
+              >
+                <ToggleGroup.Item
+                  key="frequency"
+                  className="flex-1 rounded-r-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                  value="frequency"
+                  aria-label="frequency"
+                >
+                  Sort by Frequency
+                </ToggleGroup.Item>
+                <ToggleGroup.Item
+                  key="strength"
+                  className="flex-1 rounded-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                  value="strength"
+                  aria-label="strength"
+                >
+                  Sort by Max Act
+                </ToggleGroup.Item>
+                <ToggleGroup.Item
+                  key="density"
+                  className="flex-1 rounded-l-md px-1 py-2.5 text-[10px] font-medium leading-none text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                  value="density"
+                  aria-label="density"
+                >
+                  Sort by Density
+                </ToggleGroup.Item>
+              </ToggleGroup.Root>
+            </>
+          )}
         </div>
 
         {needsReloadSearch && (
@@ -585,6 +600,12 @@ export default function SearchTopkByToken({
           {topkResult && !isSearching && (
             <div className="flex w-full flex-1 flex-col items-center justify-center sm:h-full sm:max-h-full">
               <div className="mt-0 flex w-full flex-col gap-y-2 pb-24 sm:h-full sm:max-h-full sm:overflow-y-scroll">
+                {ignoreBos && shownToken?.position === 0 && shownToken.topFeatures.length === 0 && (
+                  <div className="px-5 py-3 text-center text-xs text-slate-500">
+                    The first token is skipped, because it activates mostly the same{' '}
+                    {isNeuronLayerSource(source) ? 'neurons' : 'features'} whatever the word is.
+                  </div>
+                )}
                 {lockedTokenIndex === -1 && hoveredTokenIndex === -1
                   ? topkFeatures?.map((f, i) => (
                       <button
@@ -624,32 +645,30 @@ export default function SearchTopkByToken({
                         </div>
                       </button>
                     ))
-                  : topkResult.results[lockedTokenIndex > -1 ? lockedTokenIndex : hoveredTokenIndex]?.topFeatures.map(
-                      (f, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => {
-                            setFeatureModalFeature(f.feature as NeuronWithPartialRelations);
-                            setFeatureModalOpen(true);
-                          }}
-                          className="group relative flex w-full flex-row items-center justify-center gap-x-3 rounded-xl bg-sky-700/5 py-0 pl-5 pr-5 text-sky-800 transition-all hover:bg-sky-700/20 sm:py-2.5"
-                        >
-                          <div className="flex flex-1 flex-col items-start justify-start py-1">
-                            <div className="w-full text-left text-[13px] font-semibold transition-all group-hover:text-sky-700 sm:text-[13px]">
-                              {explanationForActivation(f.feature?.explanations, f.activationValue)?.description}
-                            </div>
-                            <span className="mb-0 rounded-md pt-1 text-left text-[10px] font-bold uppercase text-slate-400">
-                              {f.feature?.layer}:{f.feature?.index}
-                            </span>
+                  : shownToken?.topFeatures.map((f, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => {
+                          setFeatureModalFeature(f.feature as NeuronWithPartialRelations);
+                          setFeatureModalOpen(true);
+                        }}
+                        className="group relative flex w-full flex-row items-center justify-center gap-x-3 rounded-xl bg-sky-700/5 py-0 pl-5 pr-5 text-sky-800 transition-all hover:bg-sky-700/20 sm:py-2.5"
+                      >
+                        <div className="flex flex-1 flex-col items-start justify-start py-1">
+                          <div className="w-full text-left text-[13px] font-semibold transition-all group-hover:text-sky-700 sm:text-[13px]">
+                            {explanationForActivation(f.feature?.explanations, f.activationValue)?.description}
                           </div>
-                          <div className="ml-1 flex w-11 flex-col items-center justify-center gap-y-0 overflow-visible py-2 font-mono text-xs font-bold text-slate-600">
-                            {f.activationValue.toFixed(2)}
-                            <div className="font-sans text-[8px] text-slate-400">MAX ACT</div>
-                          </div>
-                        </button>
-                      ),
-                    )}
+                          <span className="mb-0 rounded-md pt-1 text-left text-[10px] font-bold uppercase text-slate-400">
+                            {f.feature?.layer}:{f.feature?.index}
+                          </span>
+                        </div>
+                        <div className="ml-1 flex w-11 flex-col items-center justify-center gap-y-0 overflow-visible py-2 font-mono text-xs font-bold text-slate-600">
+                          {f.activationValue.toFixed(2)}
+                          <div className="font-sans text-[8px] text-slate-400">MAX ACT</div>
+                        </div>
+                      </button>
+                    ))}
               </div>
             </div>
           )}

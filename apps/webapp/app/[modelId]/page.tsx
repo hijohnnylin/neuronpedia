@@ -6,6 +6,7 @@ import { getModelById, getModelByIdWithSourceSets } from '@/lib/db/model';
 import { getSourceRelease } from '@/lib/db/source';
 import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
 import { parseJsonArrayParam, parseJsonStringArrayParam } from '@/lib/utils/json-query-param';
+import { INKLING_MODEL_ID, LOOPED_TRANSFORMERS_RELEASE } from '@/lib/utils/looped-transformers';
 import { getLayerNumAsStringFromSource, NEURONS_RELEASE } from '@/lib/utils/source';
 import { SourceReleaseWithRelations } from '@/prisma/generated/zod';
 import { Metadata } from 'next';
@@ -77,6 +78,9 @@ export async function generateMetadata(props: {
   return {
     title,
     description,
+    // The two pages have the same content, so search engines should list only the release's.
+    ...(params.modelId === INKLING_MODEL_ID &&
+      !searchParams?.q && { alternates: { canonical: `/${LOOPED_TRANSFORMERS_RELEASE}` } }),
     openGraph: {
       title,
       description,
@@ -129,6 +133,16 @@ export default async function Page(props: {
           />
         </div>
       );
+    }
+    // CASE: Inkling 2 Mini, whose release page has everything its model page would, and more
+    if (model.id === INKLING_MODEL_ID) {
+      const loopedRelease = await getSourceRelease(
+        LOOPED_TRANSFORMERS_RELEASE,
+        await makeAuthedUserFromSessionOrReturnNull(),
+      );
+      if (loopedRelease) {
+        return <PageRelease release={loopedRelease as SourceReleaseWithRelations} />;
+      }
     }
     // CASE: Model page
     return <PageModel model={model} />;

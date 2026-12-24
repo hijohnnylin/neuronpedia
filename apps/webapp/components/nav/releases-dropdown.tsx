@@ -10,6 +10,7 @@ import { ChevronDown, CircleAlertIcon, Plus, University } from 'lucide-react';
 import Link from 'next/link';
 
 export const featuredStarReleases = [
+  'looped-transformers',
   'gemma-scope',
   'assistant-axis',
   'circuit-tracer',

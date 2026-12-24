@@ -1,0 +1,86 @@
+---
+title: 'Looped Transformers: Inkling 2 Mini'
+description: 'Releasing 7M Neuron Dashboards, 14M Explanations + Scores, Jacobian and J++ Lenses, 3 SAEs, Steering and Inference, Attention Visualizer and more'
+date: 2026-12-23
+author: Johnny Lin
+image: ASSET_BASE_URL/blog/ink.gif
+imagePreview: ASSET_BASE_URL/blog/ink.gif
+---
+
+<div className="mt-2"></div>
+
+**Looped transformers** are models that re-run some of their layers multiple times, to offer more intelligence at the same model size. We're releasing 750GB+ of original artifacts and updating our tooling, interfaces, and demos to support research on these new models, starting with Inkling 2 Mini, which is now Neuronpedia's default model, replacing Gemma 2.
+
+➡️ [**Main Release: Looped Transformers**](/looped-transformers) - Interactive diagram of Inkling 2 Mini and its Neuronpedia-hosted resources, like its Workspace Lenses interface, steering, and more.
+
+➡️ **7M Neurons, 14M Explanations and Scores** - Every Inkling 2 Mini neuron (and all attention heads) at all 48 unrolled layers, with both top positive and negative activations. We generate explanations for both positive and negative activations separately, and score all 14M explanations with the new Jev scorer.
+
+<div className="-mt-3 pl-3">
+
+- [🇹🇼 Countries Neuron: Loop 2 (Layer 24) vs 3 (Layer 36)](/inkling-2-mini/24/55445?compare=inkling-2-mini/36/55445)
+- [🌌 Space Neuron: Loop 1 (Layer 12) vs 3 (Layer 36)](/inkling-2-mini/12/11430?compare=inkling-2-mini/36/11430)
+- [👀 Attention Visualizer: All 1,152 Heads](/looped-transformers#attention-visualizer)
+- [💿 Exports](https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/inkling-2-mini/neurons)
+
+</div>
+
+➡️ [**Jacobian Lens and J++ Lens**](/inkling-2-mini/jlens) - We fitted new J/J++ Lenses so you can experiment and chat live on Neuronpedia, just like with Qwen 3.6 27B or DeepSeek V4 Flash. You can also fit your own lenses.
+
+<div className="-mt-3 pl-3">
+
+- [🫀 Demo: J++ Lens "cardiac"](/inkling-2-mini/jlens?shareId=cmxwrvq1u000dgv2xgq071265)
+- [💬 Free Chat](/inkling-2-mini/jlens)
+- [💿 Lens Fittings (HF)](https://huggingface.co/neuronpedia/jacobian-lens/tree/main/inkling-2-mini)
+- [🛠️ Workspace Lenses: Fit Your Own (GitHub)](https://github.com/decoderesearch/workspace-lenses)
+
+</div>
+
+➡️ [**BatchTopK Matryoshka SAEs**](/inkling-2-mini#sparse-autoencoders) - 2 SAEs trained on `mlp_in` (for monitoring) and an SAE trained on `resid_post` (for steering). All have dashboards, explanations and scores.
+
+<div className="-mt-3 pl-3">
+
+- [🪆 Layer 24, 35 & 36 SAEs (Neuronpedia)](/inkling-2-mini#sparse-autoencoders)
+- [🔍 Search via SAE: American Civil War](/inkling-2-mini/?sourceSet=residpost-matryoshka-32k&selectedLayers=[%2235-residpost-matryoshka-32k%22]&sortIndexes=[]&ignoreBos=true&q=The%20Emancipation%20Proclamation%2C%20issued%20by%20Abraham%20Lincoln%20in%201863%2C%20declared%20that%20all%20slaves%20in%20Confederate%20states%20were%20to%20be%20set%20free.%20This%20was%20a%20turning%20point%20in%20the%20American%20Civil%20War.)
+- [💿 Exports](https://neuronpedia-datasets.s3.us-east-1.amazonaws.com/index.html?prefix=v1/inkling-2-mini/)
+- [💿 Weights (HF)](https://huggingface.co/neuronpedia/inkling-2-mini-saes)
+
+</div>
+
+➡️ [**Steering**](/inkling-2-mini#steering) and [**Inference**](/looped-transformers#search-inference) - Every neuron and SAE latent is steerable at 105 tokens/sec, and you can do inference to see what neurons activate on either individually, across the entire model, or on a single layer.
+
+<div className="-mt-3 pl-3">
+
+- [Steer Neuron: Flowers](/inkling-2-mini/steer?saved=cmxzfulgz00hlr6fg5at2493m)
+- [Steer SAE: Burgers](/inkling-2-mini/steer?saved=cmy0hwep70030nvbms5wm7ojk&source=35-residpost-matryoshka-32k&index=2193&strength=214.88)
+- [Neuron Test: Food Neuron](/inkling-2-mini/36/11096?defaulttesttext=For%20breakfast%3A%20Oat%20milk%20and%20avocado%20toast.)
+- [Model Search: Shakespeare](/inkling-2-mini/?sourceSet=neurons&selectedLayers=[]&sortIndexes=[]&ignoreBos=true&q=%27Hamlet%27%20by%20William%20Shakespeare%20masterfully%20explores%20themes%20of%20betrayal%2C%20revenge%2C%20and%20madness%2C%20as%20Prince%20Hamlet%20is%20consumed%20by%20the%20need%20to%20avenge%20his%20father%27s%20murder%20in%20a%20corrupt%20and%20decaying%20kingdom.)
+- [Layer Search: MLK Jr](/search-topk-by-token?modelId=inkling-2-mini&source=32&text=In+his+%27I+Have+a+Dream%27+speech%2C+Martin+Luther+King+Jr.+envisioned+a+future+where+people+would+be+judged+by+their+character%2C+not+the+color+of+their+skin.+This+speech+is+iconic+in+the+civil+rights+movement.&densityThreshold=0.5&ignoreBos=true&sortBy=frequency)
+
+</div>
+
+## Early Findings and Questions
+
+We found these notable quirks about Inkling 2 Mini as we were experimenting with it. Maybe you'll find something deeper and do more rigorous experiments!
+
+- **Rough Interpretability Comparison by Layer/SAEs** - We scored 14M explanations across 48 layers of Inkling 2 Mini, as well as the three SAEs we trained, and we use the explanation scores as an extremely rough proxy for how 'interpretable' a neuron/latent is. We found that prelude layers (0–5) score highest, closely followed by our SAEs. Then the second-to-last layer (16, 28 and 40) on each loop is the next highest. Finally, inside the loop, the first layer of each 6-layer block usually has the lowest explanation scores.
+  ![interp diagram](ASSET_BASE_URL/blog/diagram2.jpg)
+
+- **Missing Space-Prefixed Tokens** - Most modern models have `_tennis` (prefixed with a space) as a token, but Inkling 2 doesn't - it only has `tennis` (not prefixed with a space). This made the [Jacobian Lens swap demo](/inkling-2-mini/jlens?shareId=cmxwrtjo50007gv2xc2uq9w36) slightly harder, since our default `_rugby` isn't an Inkling 2 token. We found that Inkling 2's tokenizer is an outlier in missing space-prefixed tokens: for ~14% of the top 10k common English words, it only has the non-space-prefixed token, versus less than 1% for the other models here.
+  ![missing space-prefixed tokens](ASSET_BASE_URL/blog/missing2.jpg)
+
+- **Visualize the Loops** - We can clearly see Inkling 2's loops in its global workspace while running Jacobian Lens. Here in our [Inkling 2 Directed Modulation example](/inkling-2-mini/jlens?shareId=cmxwt1igh000egv2xfrq10kqa), we see on the right side the three groups of vertical stripes corresponding with the second loop, the third loop, and the coda layers, showing the prominence of ocean-related tokens as it passes through them.
+  ![loops diagram](ASSET_BASE_URL/blog/directedmod.jpg)
+
+- **Polysemanticity** - While making steering demos, we often encountered neurons that seemed very polysemantic, like this one in layer 8 that [fires equally strongly on coconuts, Christmas Eve, and salmon](/inkling-2-mini/8/6192?defaulttesttext=I+like+eating+salmon+and+celery+on+December+24th%2C+and+in+June+and+March+I+prefer+coconuts+over+kiwis.). This was anecdotal and nowhere near the level of rigor required to draw any conclusions.
+  ![neuron](ASSET_BASE_URL/blog/p3.jpg)
+
+## New "Skip Loop" Feature
+
+When on a looped layer's dashboard, click the `< Layer N` or `Layer M >` below the layer number to skip to the same layer and index on the previous or next loop. Here, a neuron whose negative activations are about cooking/food maintains its meaning over three loops:
+![neuron](ASSET_BASE_URL/blog/loop-nav.gif)
+
+Skip Loop is best paired with the **Compare** feature. Click Compare to split the screen to show two neurons, then skip to the next or previous loop to compare them side-by-side, as in [this countries example](/inkling-2-mini/24/55445?compare=inkling-2-mini/36/55445).
+
+## Looped Lens Competition by NDIF and Further Reading
+
+We highly recommend that you participate in NDIF's **Looped Lens Challenge**, a competition to find the best ways to interpret the internal workspace of Inkling 2 Mini: check it out at [https://ndif.us/looped-lens-challenge/](https://ndif.us/looped-lens-challenge/). And for further interpretability analysis, check out Thinking Machines Lab's [Inkling 2 Mini Post](https://thinkingmachines.ai/news/inkling-2-mini/) and Goodfire's [Interpreting Inkling 2 Mini](https://www.goodfire.com/research/interpreting-inkling-2-mini).

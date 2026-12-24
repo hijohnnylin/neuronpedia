@@ -314,6 +314,23 @@ export function getFirstSourceForModel(
   );
 }
 
+// Where the model page's Browse starts: the first public source set and source. An unlisted model with no
+// public set starts on its unlisted ones: neurons if it has them, at startSourceId when the set has it.
+export function getBrowseStartForModel(model: ModelWithPartialRelations, startSourceId?: string) {
+  const publicSet = getFirstSourceSetForModel(model, Visibility.PUBLIC, false, false);
+  if (publicSet || model.visibility !== Visibility.UNLISTED) {
+    return { sourceSet: publicSet, source: getFirstSourceForModel(model, Visibility.PUBLIC, false, false) };
+  }
+  const listedSets = (model.sourceSets || []).filter(
+    (ss) => ss.hasDashboards && isListedForModel(ss.visibility, model.visibility),
+  );
+  const sourceSet = listedSets.find((ss) => ss.name === NEURONS_SOURCESET) || listedSets[0];
+  const sources = (sourceSet?.sources || [])
+    .filter((s) => s.hasDashboards && isListedForModel(s.visibility, model.visibility))
+    .toSorted((a, b) => (a.id || '').localeCompare(b.id || '', undefined, { numeric: true }));
+  return { sourceSet, source: sources.find((s) => s.id === startSourceId) || sources[0] };
+}
+
 // The source set a picker starts on: the model's defaultSourceSetName, else its neurons, else the first by name.
 // Neurons ignore publicOnly, like the neurons item in the source dropdown.
 export function getDefaultSourceSetForModel(model: ModelWithPartialRelations | undefined, publicOnly = false) {

@@ -11,6 +11,8 @@ export default function SearchTopkByTokenPane({
   initialIgnoreBos,
   initialSortBy,
   showResultsInNewPage = false,
+  hideBosAndSort = false,
+  filterToRelease,
 }: {
   modelId: string;
   source: string;
@@ -19,6 +21,8 @@ export default function SearchTopkByTokenPane({
   initialIgnoreBos?: boolean | undefined;
   initialSortBy?: 'frequency' | 'strength' | 'density' | undefined;
   showResultsInNewPage?: boolean;
+  hideBosAndSort?: boolean;
+  filterToRelease?: string;
 }) {
   return (
     <div className="flex w-full flex-col items-center overflow-y-hidden sm:h-full">
@@ -37,6 +41,8 @@ export default function SearchTopkByTokenPane({
             initialIgnoreBos={initialIgnoreBos}
             initialSortBy={initialSortBy}
             showResultsInNewPage={showResultsInNewPage}
+            hideBosAndSort={hideBosAndSort}
+            filterModelsToRelease={filterToRelease}
           />
         </CardContent>
       </Card>

@@ -15,6 +15,8 @@ export default function JumpToSAE({
   modelOnSeparateRow = false,
   showModel = true,
   pageRelease,
+  wrapOnMobile = false,
+  fillWidth = false,
 }: {
   pageRelease?: SourceReleaseWithPartialRelations;
   modelId?: string;
@@ -24,6 +26,10 @@ export default function JumpToSAE({
   callback?: (modelId: string, layer: string) => void;
   showModel?: boolean;
   modelOnSeparateRow?: boolean;
+  // On a phone, move what does not fit to a second line instead of past the edge
+  wrapOnMobile?: boolean;
+  // Widen the source selector so the row fills its container
+  fillWidth?: boolean;
 }) {
   const router = useRouter();
   const [jumpToSAEModelId, setJumpToSAEModelId] = React.useState(modelId || '');
@@ -33,7 +39,7 @@ export default function JumpToSAE({
       onSelect={(e) => {
         e.preventDefault();
       }}
-      className="flex cursor-pointer flex-col items-start text-sm font-medium text-sky-700 outline-none"
+      className={`flex cursor-pointer flex-col items-start text-sm font-medium text-sky-700 outline-none ${fillWidth ? 'w-full' : ''}`}
     >
       <div className="text-[10px] uppercase text-slate-500">Jump to Source/SAE</div>
       {modelOnSeparateRow && showModel && (
@@ -47,7 +53,9 @@ export default function JumpToSAE({
           />
         </div>
       )}
-      <div className="flex flex-row gap-x-2">
+      <div
+        className={`flex flex-row gap-x-2 ${fillWidth ? 'w-full' : ''} ${wrapOnMobile ? 'flex-wrap gap-y-1.5 sm:flex-nowrap' : ''}`}
+      >
         {showModel && !modelOnSeparateRow && (
           <ModelSelector
             modelIdChangedCallback={(newModelId) => {
@@ -57,16 +65,18 @@ export default function JumpToSAE({
             filterToRelease={filterToRelease}
           />
         )}
-        <SourceSelector
-          modelId={jumpToSAEModelId}
-          defaultSource={jumpToSAELayer}
-          includeHeads={true}
-          sourceChangedCallback={setJumpToSAELayer}
-          filterToRelease={filterToRelease}
-          filterToFeaturedReleases={filterToFeaturedReleases}
-          filterToPublic
-          pageRelease={pageRelease}
-        />
+        <div className={fillWidth ? 'flex-1' : 'contents'}>
+          <SourceSelector
+            modelId={jumpToSAEModelId}
+            defaultSource={jumpToSAELayer}
+            includeHeads={true}
+            sourceChangedCallback={setJumpToSAELayer}
+            filterToRelease={filterToRelease}
+            filterToFeaturedReleases={filterToFeaturedReleases}
+            filterToPublic
+            pageRelease={pageRelease}
+          />
+        </div>
         <button
           type="button"
           onClick={(e) => {

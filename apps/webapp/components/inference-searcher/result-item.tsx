@@ -153,12 +153,18 @@ export default function ResultItem({
           <span className="mb-2.5 rounded-md px-2 py-1 text-[10px] font-bold uppercase text-slate-600 group-hover:bg-sky-200 sm:mb-1 sm:text-xs">
             {result.layer}:{result.index}
           </span>
-          {result.rankedByLowest && (
+          {(sourceSetName === 'neurons' || result.rankedByLowest) && (
             <span
-              className="rounded bg-red-50 px-1.5 py-0.5 font-sans text-[10px] font-bold uppercase text-red-600"
-              title="This neuron matched by how rarely it goes this negative, not by a high activation."
+              className={`rounded px-1.5 py-0.5 text-center font-sans text-[10px] font-bold uppercase ${
+                result.rankedByLowest ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'
+              }`}
+              title={
+                result.rankedByLowest
+                  ? 'This neuron matched by how rarely it goes this negative, not by a high activation.'
+                  : 'This neuron matched by its positive activations.'
+              }
             >
-              Negative Match
+              {result.rankedByLowest ? 'Negative' : 'Positive'} Activations
             </span>
           )}
         </div>
@@ -227,7 +233,8 @@ export default function ResultItem({
           )}
           {showDashboards && externalDashboard.status !== 'loading' && shownNeuron && (
             <div className="mt-3 flex flex-col rounded-md border border-slate-200 px-3 pb-3">
-              {extremes.top && (
+              {/* Only the side of the neuron that matched the search */}
+              {!result.rankedByLowest && extremes.top && (
                 <MiniActivation
                   label="Top Activation"
                   activation={extremes.top}
@@ -235,7 +242,7 @@ export default function ResultItem({
                   dfa={dfa}
                 />
               )}
-              {extremes.bottom && (
+              {result.rankedByLowest && extremes.bottom && (
                 <MiniActivation
                   label="Bottom Activation"
                   activation={extremes.bottom}

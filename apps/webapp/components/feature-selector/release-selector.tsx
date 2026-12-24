@@ -10,11 +10,18 @@ import { useGlobalContext } from '../provider/global-provider';
 export default function ReleaseSelector({
   defaultReleaseName,
   onReleaseChange,
+  pageRelease,
 }: {
   defaultReleaseName: string;
   onReleaseChange: (releaseName: string) => void;
+  // The release this page is about. An unlisted release is left out of the global release list, so its
+  // own page passes it in to name it here.
+  pageRelease?: SourceReleaseWithPartialRelations;
 }) {
-  const { releases } = useGlobalContext();
+  const { releases: globalReleases } = useGlobalContext();
+  const unlistedPageRelease =
+    pageRelease && !globalReleases.some((r) => r.name === pageRelease.name) ? pageRelease : undefined;
+  const releases = unlistedPageRelease ? [...globalReleases, unlistedPageRelease] : globalReleases;
   const getReleaseForName = (releaseName: string) =>
     releases.find((r) => r.name === releaseName) as SourceReleaseWithPartialRelations;
   const [release, setRelease] = useState<SourceReleaseWithPartialRelations | undefined>(
@@ -46,7 +53,7 @@ export default function ReleaseSelector({
             className="z-30 cursor-pointer overflow-hidden rounded bg-white text-xs font-medium text-sky-700 shadow-[0px_10px_38px_-10px_rgba(22,_23,_24,_0.35),_0px_10px_20px_-15px_rgba(22,_23,_24,_0.2)]"
           >
             {releases
-              .filter((r) => r.featured)
+              .filter((r) => r.featured || r === unlistedPageRelease)
               .sort((a, b) => {
                 if (a.descriptionShort && b.descriptionShort) {
                   return a.descriptionShort.localeCompare(b.descriptionShort);

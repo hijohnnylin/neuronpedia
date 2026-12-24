@@ -51,6 +51,32 @@ export const getSourceRelease = async (name: string, user: AuthenticatedUser | n
   });
 };
 
+// A release without its source sets, under the same access rule as getSourceRelease.
+export const getReleaseWithoutSourceSets = async (name: string, user: AuthenticatedUser | null = null) =>
+  prisma.sourceRelease.findUnique({
+    where: { name, ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE) },
+  });
+
+// For the page of an unlisted model, which is opened by its link: the unlisted releases that hold it.
+// A public model's page must not reveal an unlisted release, so it gets none. Private ones are never listed.
+export const getUnlistedReleasesForModel = async (model: { id: string; visibility: Visibility }) => {
+  if (model.visibility !== Visibility.UNLISTED) {
+    return [];
+  }
+  return prisma.sourceRelease.findMany({
+    where: {
+      visibility: Visibility.UNLISTED,
+      sourceSets: {
+        some: {
+          modelId: model.id,
+          hasDashboards: true,
+          visibility: { in: [Visibility.PUBLIC, Visibility.UNLISTED] },
+        },
+      },
+    },
+  });
+};
+
 export const getSourceSet = async (modelId: string, sourceSetName: string, user: AuthenticatedUser | null = null) => {
   const query = {
     where: {

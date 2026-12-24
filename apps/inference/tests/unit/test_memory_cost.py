@@ -410,3 +410,17 @@ def test_capture_groups_keep_a_shared_hook_together_and_an_oversized_one_alone()
     manager.get_sae_hook.side_effect = lambda s: hooks[s]
     manager.get_d_in.side_effect = lambda s: widths[s]
     assert memory_cost.capture_groups(["a", "b", "c", "big", "d"], 10) == [["a", "b", "c"], ["big"], ["d"]]
+
+
+def test_a_source_the_manager_has_never_heard_of_is_still_costed():
+    """SAEManager.get_sae_hook returns None, not an error, for a source it has no record of (say a
+    request for `24-neurons` on a pod that serves no such source). The estimate must still come
+    back, as the fallback width, rather than the estimator crashing and the request being admitted
+    with no reservation; the endpoint then rejects the source itself."""
+    manager = memory_cost.SAEManager.get_instance()
+    assert isinstance(manager, MagicMock)  # the autouse stub
+    manager.get_sae_hook.side_effect = lambda s: None
+
+    cost = activation_single_cost(SimpleNamespace(source="24-neurons", prompt="a prompt"))
+
+    assert isinstance(cost, int) and cost > 0

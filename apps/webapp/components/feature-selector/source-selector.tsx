@@ -1,5 +1,6 @@
 'use client';
 
+import { LayerGrid } from '@/components/layer-grid-selector';
 import {
   getAdditionalInfoFromSource,
   getLayerNumFromSource,
@@ -424,35 +425,25 @@ export default function SourceSelector({
                 <DropdownMenu.Portal>
                   <DropdownMenu.SubContent
                     sideOffset={1}
-                    className="forceShowScrollBar z-40 max-h-[340px] w-full min-w-[160px] cursor-pointer divide-y divide-slate-100 overflow-y-scroll rounded bg-white text-xs font-medium text-sky-700 shadow-[0px_10px_38px_-10px_rgba(22,_23,_24,_0.35),_0px_10px_20px_-15px_rgba(22,_23,_24,_0.2)] sm:max-h-[500px]"
+                    // A phone has no room beside the release list, so there it covers part of the list.
+                    className="z-40 cursor-default select-none rounded bg-white text-xs font-medium text-sky-700 shadow-[0px_10px_38px_-10px_rgba(22,_23,_24,_0.35),_0px_10px_20px_-15px_rgba(22,_23,_24,_0.2)] max-sm:-ml-36"
                   >
-                    <DropdownMenu.Label className="sticky top-0 cursor-default border-b border-slate-100 bg-white py-1.5 text-center text-[10px] uppercase text-slate-400">
+                    <DropdownMenu.Label className="cursor-default border-b border-slate-100 py-1.5 text-center text-[10px] uppercase text-slate-400">
                       Layer
                     </DropdownMenu.Label>
-                    {neuronLayers.map((layer) => (
-                      <div
-                        key={layer}
-                        ref={(el) => {
-                          modelIdSourceToRef.current[`${modelId}-${layer}`] = el;
+                    <div className="p-2">
+                      <LayerGrid
+                        layers={neuronLayers}
+                        layer={defaultSource}
+                        // Narrow enough to open to the right of the release list.
+                        maxColumns={6}
+                        onSelect={(layer) => {
+                          setReleaseOpen(NEURONS_PSEUDO_RELEASE);
+                          sourceChangedCallback?.(layer);
+                          setDropdownOpen(false);
                         }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReleaseOpen(NEURONS_PSEUDO_RELEASE);
-                            sourceChangedCallback?.(layer);
-                            setDropdownOpen(false);
-                          }}
-                          className={`${
-                            defaultSource === layer
-                              ? 'bg-sky-200 text-sky-700'
-                              : 'bg-white text-sky-700/70 hover:bg-sky-100'
-                          } flex w-full flex-1 cursor-pointer items-center justify-center px-3 py-2.5 font-mono text-[12px] font-bold uppercase hover:text-sky-700 focus:outline-none`}
-                        >
-                          {getNeuronLayerLabel(layer)}
-                        </button>
-                      </div>
-                    ))}
+                      />
+                    </div>
                   </DropdownMenu.SubContent>
                 </DropdownMenu.Portal>
               </DropdownMenu.Sub>

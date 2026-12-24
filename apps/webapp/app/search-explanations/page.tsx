@@ -1,4 +1,6 @@
 import SearchExplanationsPane from '@/components/panes/search-explanations-pane';
+import { getReleaseWithoutSourceSets } from '@/lib/db/source';
+import { makeAuthedUserFromSessionOrReturnNull } from '@/lib/db/user';
 import { SearchExplanationsType } from '@/lib/utils/general';
 import { parseJsonStringArrayParam } from '@/lib/utils/json-query-param';
 import { getSourceSetNameFromSource } from '@/lib/utils/source';
@@ -31,6 +33,12 @@ export default async function Page(props: {
     sourceSet = getSourceSetNameFromSource(selectedLayers[0]);
   }
 
+  // A repeated query parameter arrives as an array.
+  const release =
+    typeof searchParams.releaseName === 'string' && searchParams.releaseName
+      ? await getReleaseWithoutSourceSets(searchParams.releaseName, await makeAuthedUserFromSessionOrReturnNull())
+      : null;
+
   return (
     <div className={`mb-10 flex w-full max-w-screen-lg flex-col items-center ${isEmbed ? '' : 'mt-6 pt-5'}`}>
       <SearchExplanationsPane
@@ -40,6 +48,7 @@ export default async function Page(props: {
         initialModelId={searchParams.modelId}
         initialSourceSetName={sourceSet}
         defaultTab={selectedTab}
+        pageRelease={release ?? undefined}
       />
     </div>
   );

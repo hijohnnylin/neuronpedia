@@ -1,6 +1,8 @@
 import { NPSteerMethod } from '@/lib/api/inference-types';
 import { getModelById } from '@/lib/db/model';
 import { getVectorsForModelAndUser } from '@/lib/db/neuron';
+import { INKLING_STEER_PRESETS } from '@/lib/utils/inkling-steer-presets';
+import { INKLING_MODEL_ID } from '@/lib/utils/looped-transformers';
 import { FeaturePreset, SteerFeature, SteerPreset } from '@/lib/utils/steer';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
@@ -55,6 +57,7 @@ const PROMPT_PRESETS: { [key: string]: { name: string; prompt: string }[] } = {
 export const FEATURE_PRESETS: {
   [key: string]: FeaturePreset[];
 } = {
+  [INKLING_MODEL_ID]: INKLING_STEER_PRESETS,
   'llama3.3-70b-it': [
     {
       name: '🧢 Assistant Cap',

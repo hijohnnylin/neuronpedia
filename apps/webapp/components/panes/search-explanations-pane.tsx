@@ -15,6 +15,7 @@ export default function SearchExplanationsPane({
   filterToRelease,
   defaultTab,
   showTabs = true,
+  pageRelease = filterToRelease,
 }: {
   searchQuery?: string;
   initialReleaseName?: string;
@@ -24,6 +25,8 @@ export default function SearchExplanationsPane({
   filterToRelease?: SourceReleaseWithPartialRelations;
   defaultTab?: string;
   showTabs?: boolean;
+  // Names the release in the picker without filtering the other pickers to it
+  pageRelease?: SourceReleaseWithPartialRelations;
 }) {
   const searchParams = useSearchParams();
   const isEmbed = searchParams.get('embed') === 'true';
@@ -45,6 +48,7 @@ export default function SearchExplanationsPane({
           filterToRelease={filterToRelease?.name}
           defaultTab={defaultTab as SearchExplanationsType}
           showTabs={showTabs}
+          pageRelease={pageRelease}
         />
       </CardContent>
     </Card>

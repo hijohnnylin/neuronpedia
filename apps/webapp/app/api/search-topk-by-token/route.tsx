@@ -68,7 +68,7 @@ const searchWithTopKRequestSchema = object({
  *                 example: 10
  *               ignoreBos:
  *                 type: boolean
- *                 description: Whether to omit sequence-boundary tokens (beginning-of-sequence and end-of-sequence) and their features from the results
+ *                 description: Whether to omit sequence-boundary tokens (beginning-of-sequence and end-of-sequence) and their features from the results. If the model has no beginning-of-sequence token, the first token is returned with no features instead (single text only).
  *                 default: true
  *                 example: true
  *               densityThreshold:
@@ -162,6 +162,13 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     // a list of literals that has to grow with every model family.
     if (ignoreBos) {
       toReturn.results = toReturn.results.filter((r) => !r.isSpecial);
+
+      // Position 0 is still here only when the model has no BOS token. Its first token then sets off mostly the same
+      // features whatever the word is, so keep the token but not its features.
+      const [first] = toReturn.results;
+      if (first?.position === 0 && toReturn.results.length > 1) {
+        first.topFeatures = [];
+      }
     }
 
     // remove all that are below the density threshold

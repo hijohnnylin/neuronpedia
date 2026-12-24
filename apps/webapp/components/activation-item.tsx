@@ -12,7 +12,8 @@ import { cn } from '@/lib/utils/ui';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronsUpDown, Play } from 'lucide-react';
 import { ActivationPartialWithRelations } from 'prisma/generated/zod';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import ActivationItemToken from './activation-item-token';
 import ActivationItemTokenTooltip from './activation-item-token-tooltip';
 
 const ACTIVATION_MAX_COPY_TOKENS = 512;
@@ -71,7 +72,7 @@ function TokenChip({ token, className }: { token: string | undefined; className?
   );
 }
 
-export default function ActivationItem({
+function ActivationItem({
   activation,
   // only use this if you want the activation colors to be relative to other activations in a list
   // otherwise, we assume that the darkest green will be the max activation value of the tokens
@@ -418,53 +419,49 @@ export default function ActivationItem({
               if (tokenIsInRangeOfAnchorToken(tokenIndex, dfaMaxIndex)) {
                 return (
                   <span key={tokenIndex}>
-                    <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
-                      <Tooltip.Root disableHoverableContent>
-                        <Tooltip.Trigger asChild>
-                          <span
-                            className={`inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
-                              !dfaSplit && tokenIndex === activation.dfaTargetIndex
-                                ? DFA_TARGET_TOKEN_CLASSNAME
-                                : effectiveDfa && tokenIndex === dfaMaxIndex
-                                  ? DFA_SOURCE_TOKEN_CLASSNAME
-                                  : REGULAR_TOKEN_CLASSNAME
-                            } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
-                              activation.lossValues &&
-                              (activation.lossValues[tokenIndex] > 0
-                                ? 'border-b-red-400'
-                                : activation.lossValues[tokenIndex] < 0
-                                  ? 'border-b-blue-400'
-                                  : '')
-                            } ${overrideTextColor} ${overrideTextSize} `}
-                            style={{
-                              backgroundImage: dfaSplit
-                                ? makeActivationBackgroundColorWithDFA(
-                                    activation.dfaMaxValue ? activation.dfaMaxValue : 0,
-                                    activation.dfaValues ? activation.dfaValues[tokenIndex] : 0,
-                                    '251, 146, 60',
-                                  )
-                                : makeActivationBackgroundColorWithDFA(
-                                    overallMaxActivationValueInList,
-                                    activation.values ? activation.values[tokenIndex] : 0,
-                                    '52, 211, 153',
-                                    activation.dfaValues ? activation.dfaValues[tokenIndex] : 0,
-                                    activation.dfaMaxValue ? activation.dfaMaxValue : 0,
-                                  ),
-                            }}
-                          >
-                            {displayContent}
-                          </span>
-                        </Tooltip.Trigger>
+                    <ActivationItemToken
+                      tooltip={
                         <ActivationItemTokenTooltip
                           activation={activation}
                           token={token}
                           tokenIndex={tokenIndex}
                           dfaMaxIndex={dfaMaxIndex}
                         />
-                      </Tooltip.Root>
-                      {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
-                        showLineBreaks && <br />}
-                    </Tooltip.Provider>
+                      }
+                      className={`inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
+                        !dfaSplit && tokenIndex === activation.dfaTargetIndex
+                          ? DFA_TARGET_TOKEN_CLASSNAME
+                          : effectiveDfa && tokenIndex === dfaMaxIndex
+                            ? DFA_SOURCE_TOKEN_CLASSNAME
+                            : REGULAR_TOKEN_CLASSNAME
+                      } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
+                        activation.lossValues &&
+                        (activation.lossValues[tokenIndex] > 0
+                          ? 'border-b-red-400'
+                          : activation.lossValues[tokenIndex] < 0
+                            ? 'border-b-blue-400'
+                            : '')
+                      } ${overrideTextColor} ${overrideTextSize} `}
+                      style={{
+                        backgroundImage: dfaSplit
+                          ? makeActivationBackgroundColorWithDFA(
+                              activation.dfaMaxValue ? activation.dfaMaxValue : 0,
+                              activation.dfaValues ? activation.dfaValues[tokenIndex] : 0,
+                              '251, 146, 60',
+                            )
+                          : makeActivationBackgroundColorWithDFA(
+                              overallMaxActivationValueInList,
+                              activation.values ? activation.values[tokenIndex] : 0,
+                              '52, 211, 153',
+                              activation.dfaValues ? activation.dfaValues[tokenIndex] : 0,
+                              activation.dfaMaxValue ? activation.dfaMaxValue : 0,
+                            ),
+                      }}
+                    >
+                      {displayContent}
+                    </ActivationItemToken>
+                    {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
+                      showLineBreaks && <br />}
                   </span>
                 );
               }
@@ -522,80 +519,76 @@ export default function ActivationItem({
                           </Tooltip.Root>
                         </Tooltip.Provider>
                       )}
-                    <Tooltip.Provider skipDelayDuration={0} delayDuration={0}>
-                      <Tooltip.Root disableHoverableContent>
-                        <Tooltip.Trigger asChild>
-                          <span
-                            data-token-index={tokenIndex}
-                            className={`${centerAndBorderOnTokenIndex === tokenIndex ? CENTER_ME_CLASSNAME : ''} inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
-                              hasZPattern && zHoveredTargetIndex === tokenIndex
-                                ? DFA_TARGET_TOKEN_CLASSNAME
-                                : effectiveDfa && tokenIndex === activation.dfaTargetIndex
-                                  ? DFA_TARGET_TOKEN_CLASSNAME
-                                  : effectiveDfa && (!dfaSplit || isExpanded) && tokenIndex === dfaMaxIndex
-                                    ? DFA_SOURCE_TOKEN_CLASSNAME
-                                    : centerAndBorderOnTokenIndex === tokenIndex
-                                      ? 'border border-slate-600'
-                                      : REGULAR_TOKEN_CLASSNAME
-                            } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
-                              activation.lossValues &&
-                              (activation.lossValues[tokenIndex] > 0
-                                ? 'border-b-red-400'
-                                : activation.lossValues[tokenIndex] < 0
-                                  ? 'border-b-blue-400'
-                                  : '')
-                            } ${overrideTextColor} ${overrideTextSize} `}
-                            style={{
-                              backgroundImage: (() => {
-                                const tokenValue = activation.values ? activation.values[tokenIndex] : 0;
-                                const isNegativeToken = tokenValue < 0;
-                                // Negative values (MLP neurons, vector projections) are red; positive values are green
-                                const useRed = isNegativeToken && negativeScale > 0;
-                                const zHoverContribution =
-                                  hasZPattern && zHoveredTargetIndex !== null
-                                    ? Math.max(0, zContributionsBySource.get(tokenIndex) || 0)
-                                    : 0;
-                                return makeActivationBackgroundColorWithDFA(
-                                  useRed ? negativeScale : overallMaxActivationValueInList,
-                                  useRed ? Math.abs(tokenValue) : tokenValue,
-                                  useRed ? '253, 164, 175' : '52, 211, 153',
-                                  hasZPattern
-                                    ? zHoverContribution
-                                    : (!dfaSplit || isExpanded) && activation.dfaValues
-                                      ? activation.dfaValues[tokenIndex]
-                                      : 0,
-                                  hasZPattern
-                                    ? zHoveredMaxContribution
-                                    : (!dfaSplit || isExpanded) && activation.dfaMaxValue
-                                      ? activation.dfaMaxValue
-                                      : 0,
-                                );
-                              })(),
-                            }}
-                            onMouseEnter={() => {
-                              if (hasZPattern) {
-                                setZHoveredTargetIndex(tokenIndex);
-                              }
-                            }}
-                            onMouseLeave={() => {
-                              if (hasZPattern) {
-                                setZHoveredTargetIndex(null);
-                              }
-                            }}
-                          >
-                            {displayContent}
-                          </span>
-                        </Tooltip.Trigger>
+                    <ActivationItemToken
+                      tooltip={
                         <ActivationItemTokenTooltip
                           activation={activation}
                           token={token}
                           tokenIndex={tokenIndex}
                           dfaMaxIndex={dfaMaxIndex}
                         />
-                      </Tooltip.Root>
-                      {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
-                        showLineBreaks && <br />}
-                    </Tooltip.Provider>
+                      }
+                      data-token-index={tokenIndex}
+                      className={`${centerAndBorderOnTokenIndex === tokenIndex ? CENTER_ME_CLASSNAME : ''} inline-block cursor-default whitespace-nowrap bg-origin-border font-mono ${
+                        hasZPattern && zHoveredTargetIndex === tokenIndex
+                          ? DFA_TARGET_TOKEN_CLASSNAME
+                          : effectiveDfa && tokenIndex === activation.dfaTargetIndex
+                            ? DFA_TARGET_TOKEN_CLASSNAME
+                            : effectiveDfa && (!dfaSplit || isExpanded) && tokenIndex === dfaMaxIndex
+                              ? DFA_SOURCE_TOKEN_CLASSNAME
+                              : centerAndBorderOnTokenIndex === tokenIndex
+                                ? 'border border-slate-600'
+                                : REGULAR_TOKEN_CLASSNAME
+                      } ${tokenEndsWithSpace && 'pr-1'} ${tokenStartsWithSpace && 'pl-1'} ${
+                        activation.lossValues &&
+                        (activation.lossValues[tokenIndex] > 0
+                          ? 'border-b-red-400'
+                          : activation.lossValues[tokenIndex] < 0
+                            ? 'border-b-blue-400'
+                            : '')
+                      } ${overrideTextColor} ${overrideTextSize} `}
+                      style={{
+                        backgroundImage: (() => {
+                          const tokenValue = activation.values ? activation.values[tokenIndex] : 0;
+                          const isNegativeToken = tokenValue < 0;
+                          // Negative values (MLP neurons, vector projections) are red; positive values are green
+                          const useRed = isNegativeToken && negativeScale > 0;
+                          const zHoverContribution =
+                            hasZPattern && zHoveredTargetIndex !== null
+                              ? Math.max(0, zContributionsBySource.get(tokenIndex) || 0)
+                              : 0;
+                          return makeActivationBackgroundColorWithDFA(
+                            useRed ? negativeScale : overallMaxActivationValueInList,
+                            useRed ? Math.abs(tokenValue) : tokenValue,
+                            useRed ? '253, 164, 175' : '52, 211, 153',
+                            hasZPattern
+                              ? zHoverContribution
+                              : (!dfaSplit || isExpanded) && activation.dfaValues
+                                ? activation.dfaValues[tokenIndex]
+                                : 0,
+                            hasZPattern
+                              ? zHoveredMaxContribution
+                              : (!dfaSplit || isExpanded) && activation.dfaMaxValue
+                                ? activation.dfaMaxValue
+                                : 0,
+                          );
+                        })(),
+                      }}
+                      onMouseEnter={() => {
+                        if (hasZPattern) {
+                          setZHoveredTargetIndex(tokenIndex);
+                        }
+                      }}
+                      onMouseLeave={() => {
+                        if (hasZPattern) {
+                          setZHoveredTargetIndex(null);
+                        }
+                      }}
+                    >
+                      {displayContent}
+                    </ActivationItemToken>
+                    {(token.indexOf('\n') !== -1 || tokenWithReplacedAnomalies === LINE_BREAK_REPLACEMENT_CHAR) &&
+                      showLineBreaks && <br />}
                   </span>
                 );
               }
@@ -672,3 +665,6 @@ export default function ActivationItem({
     </div>
   );
 }
+
+// A dashboard re-renders when parts of it load, and its rows are slow to render, so skip the ones that did not change.
+export default memo(ActivationItem);

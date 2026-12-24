@@ -86,8 +86,8 @@ export function loopPositionOf(meta: NeuronDashboardMeta | null | undefined, lay
 
 export function loopPositionLabel(position: LoopPosition) {
   return position.inLoop
-    ? `Physical layer ${position.physicalLayer}, pass ${position.pass + 1} of ${position.numPasses}`
-    : `Physical layer ${position.physicalLayer}, outside the loop`;
+    ? `Weights layer ${position.physicalLayer}, pass ${position.pass + 1} of ${position.numPasses}`
+    : `Weights layer ${position.physicalLayer}, outside the loop`;
 }
 
 function trimSlash(url: string) {

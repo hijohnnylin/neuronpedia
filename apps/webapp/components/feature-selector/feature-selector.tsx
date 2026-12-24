@@ -189,6 +189,7 @@ export default function FeatureSelector({
   trailing,
   nextPrevBelowIndex = false,
   neuronMoe,
+  wrapOnMobile = false,
   pageRelease,
 }: {
   pageRelease?: SourceReleaseWithPartialRelations;
@@ -236,6 +237,8 @@ export default function FeatureSelector({
   // On a neuron page of a mixture-of-experts or looped model: the layer's experts, to name the expert and
   // unit of an index, and the layer's place in the loop for "← loop →" steps.
   neuronMoe?: { experts: MoeExperts | null; loop: LoopPosition | null };
+  // On a phone, move what does not fit to a second line instead of past the edge
+  wrapOnMobile?: boolean;
 }) {
   const { getFirstSourceForSourceSet, getSourcesForSourceSet, globalModels, getDefaultModel } = useGlobalContext();
   const [modelId, setModelId] = useState(defaultModelId || getDefaultModel()?.id || DEFAULT_MODELID);
@@ -328,7 +331,7 @@ export default function FeatureSelector({
         segmented
         href={featureHref(pageModelId, String(loop.prevLayer), pageIndex)}
         disabled={loop.prevLayer === null}
-        title={`Previous loop pass: physical layer ${loop.physicalLayer}, same index`}
+        title={`Previous loop pass: weights layer ${loop.physicalLayer}, same index`}
       >
         <ChevronLeft className="h-2.5 w-2.5" />
         {loop.prevLayer !== null && `Layer ${loop.prevLayer}`}
@@ -340,7 +343,7 @@ export default function FeatureSelector({
         segmented
         href={featureHref(pageModelId, String(loop.nextLayer), pageIndex)}
         disabled={loop.nextLayer === null}
-        title={`Next loop pass: physical layer ${loop.physicalLayer}, same index`}
+        title={`Next loop pass: weights layer ${loop.physicalLayer}, same index`}
       >
         {loop.nextLayer !== null && `Layer ${loop.nextLayer}`}
         <ChevronRight className="h-2.5 w-2.5" />
@@ -420,7 +423,9 @@ export default function FeatureSelector({
         </div>
       )}
       <div
-        className={`flex items-start justify-center gap-x-1 sm:gap-x-2 ${
+        className={`flex items-start gap-x-1 sm:gap-x-2 ${
+          wrapOnMobile ? 'flex-wrap justify-start gap-y-1.5 sm:flex-nowrap sm:justify-center' : 'justify-center'
+        } ${
           // a narrow compare column moves the step column to its own line rather than clipping it
           stepsRightOfGo && nextPrevBelowIndex ? 'flex-wrap gap-y-1' : ''
         }`}

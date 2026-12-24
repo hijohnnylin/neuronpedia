@@ -9,6 +9,7 @@ import JumpToSAE from '@/components/jump-to-sae';
 import { useGlobalContext } from '@/components/provider/global-provider';
 import RandomReleaseFeature from '@/components/random-release-feature';
 import { DEFAULT_MODELID, DEFAULT_SOURCE, DEMO_MODE, IS_LOCALHOST } from '@/lib/env';
+import { getJumpToFeatureIndex } from '@/lib/utils/looped-transformers';
 import { getDefaultSourceForModel, getSourceSetNameFromSource, NEURONS_SOURCESET } from '@/lib/utils/source';
 import { SourceReleaseWithPartialRelations } from '@/prisma/generated/zod';
 import { useRouter } from '@bprogress/next';
@@ -26,7 +27,11 @@ export default function NavBarButtons() {
   const [jumpToOpen, setJumpToOpen] = useState(false);
   const [jumpToModelModelId, setJumpToModelModelId] = useState(DEFAULT_MODELID || getDefaultModel()?.id || '');
 
-  const defaultSource = DEFAULT_SOURCE || getDefaultSourceForModel(globalModels[jumpToModelModelId], true)?.id || '';
+  // The default source belongs to the default model, so another model starts on its own.
+  const defaultSource =
+    (jumpToModelModelId === DEFAULT_MODELID && DEFAULT_SOURCE) ||
+    getDefaultSourceForModel(globalModels[jumpToModelModelId], true)?.id ||
+    '';
 
   return (
     <>
@@ -166,7 +171,8 @@ export default function NavBarButtons() {
                 openInNewTab={false}
                 defaultModelId={jumpToModelModelId}
                 defaultSourceSet={getSourceSetNameFromSource(defaultSource)}
-                defaultIndex="0"
+                defaultSource={defaultSource || undefined}
+                defaultIndex={getJumpToFeatureIndex(jumpToModelModelId, defaultSource)}
                 includeHeads={true}
                 filterToPublic
                 modelOnSeparateRow

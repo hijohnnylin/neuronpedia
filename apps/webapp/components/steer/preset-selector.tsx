@@ -1,5 +1,4 @@
 import { Button } from '@/components/shadcn/button';
-import { NPSteerMethod } from '@/lib/api/inference-types';
 import { IS_ACTUALLY_NEURONPEDIA_ORG } from '@/lib/env';
 import { FeaturePreset, SteerFeature } from '@/lib/utils/steer';
 import { X } from 'lucide-react';
@@ -11,7 +10,7 @@ export default function SteerPresetSelector({
   presetIsSelected,
   selectedFeatures,
   setSelectedFeatures,
-  setSteerMethod,
+  selectPreset,
   setShowSettingsOnMobile,
   deleteUserVector,
   loadSavedSteerOutput,
@@ -21,7 +20,7 @@ export default function SteerPresetSelector({
   presetIsSelected: (preset: FeaturePreset) => boolean;
   selectedFeatures: SteerFeature[];
   setSelectedFeatures: (features: SteerFeature[]) => void;
-  setSteerMethod: (method: NPSteerMethod) => void;
+  selectPreset: (preset: FeaturePreset) => void;
   setShowSettingsOnMobile: (show: boolean) => void;
   deleteUserVector: (preset: FeaturePreset) => void;
   loadSavedSteerOutput: (id: string) => void;
@@ -40,10 +39,7 @@ export default function SteerPresetSelector({
                 if (presetIsSelected(preset)) {
                   setSelectedFeatures([]);
                 } else {
-                  setSelectedFeatures(preset.features);
-                  if (preset.steerMethod) {
-                    setSteerMethod(preset.steerMethod);
-                  }
+                  selectPreset(preset);
                   setShowSettingsOnMobile(false);
                 }
               }}

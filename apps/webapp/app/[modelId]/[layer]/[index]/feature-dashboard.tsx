@@ -51,6 +51,7 @@ export default function FeatureDashboard({
   embedLink = true,
   embedSteer = true,
   forceMiniStats = false,
+  activationSide,
   activationMarkerValue,
   compare,
   initialTokenList,
@@ -67,6 +68,8 @@ export default function FeatureDashboard({
   embedLink?: boolean;
   embedSteer?: boolean;
   forceMiniStats?: boolean;
+  // Show only the positive (top) or negative (bottom) activations, where the list has a column for each.
+  activationSide?: 'top' | 'bottom';
   activationMarkerValue?: number;
   // Set when this dashboard is one column of the split view.
   compare?: FeatureCompareLinks;
@@ -155,7 +158,8 @@ export default function FeatureDashboard({
   const [hideDeadWarning, setHideDeadWarning] = useState(false);
   const [testTextResult, setTestTextResult] = useState<Activation | undefined>();
   const pathname = usePathname();
-  const [neuronLoaded, setNeuronLoaded] = useState(false);
+  // The neuron that reloadNeuron last ran for, so that it runs once and not on each render until it is done.
+  const reloadedNeuronId = useRef<string | null>(null);
 
   const isAssistantAxis = useMemo(
     () =>
@@ -196,7 +200,6 @@ export default function FeatureDashboard({
           if (response.ok) {
             setCurrentNeuron((await response.json()) as NeuronWithPartialRelations);
           }
-          setNeuronLoaded(true);
         })
         .catch((error) => {
           console.error(`error submitting getting rest of neuron: ${error}`);
@@ -205,12 +208,19 @@ export default function FeatureDashboard({
   }
 
   useEffect(() => {
-    if (currentNeuron) {
-      if (currentNeuron.activations && currentNeuron.activations.length < 2 && !neuronLoaded) {
-        reloadNeuron();
-      }
+    if (!currentNeuron?.activations || currentNeuron.activations.length >= 2) {
+      return;
     }
-  }, [currentNeuron, neuronLoaded, reloadNeuron]);
+    // Only a full load has comments. With the activations in files, there is nothing left to get from the database.
+    if (externalDashboardsUrl && currentNeuron.comments) {
+      return;
+    }
+    const id = `${currentNeuron.modelId}/${currentNeuron.layer}/${currentNeuron.index}`;
+    if (reloadedNeuronId.current !== id) {
+      reloadedNeuronId.current = id;
+      reloadNeuron();
+    }
+  }, [currentNeuron, externalDashboardsUrl]);
 
   return (
     <div className="relative mx-auto flex w-full flex-col gap-x-3 pt-0 sm:mt-0">
@@ -515,6 +525,7 @@ export default function FeatureDashboard({
                     showActivations={embedActivations}
                     showSteerButton={embedSteer && canSteer}
                     showTestField={embedTestField}
+                    onlyColumn={activationSide}
                   />
                 </NeuronDashboardDocsContext.Provider>
               )}

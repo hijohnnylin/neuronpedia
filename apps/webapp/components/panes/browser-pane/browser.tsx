@@ -49,6 +49,7 @@ export default function Browser({
   showModel = true,
   filterToRelease,
   newWindowOnSaeChange = false,
+  onlyListedSets = false,
 }: {
   defaultModelId: string;
   defaultSourceSet: string;
@@ -57,6 +58,8 @@ export default function Browser({
   showModel?: boolean;
   filterToRelease?: string;
   newWindowOnSaeChange?: boolean;
+  // Leaves a public model's unlisted sets out of the source set picker
+  onlyListedSets?: boolean;
 }) {
   const { globalModels, getFirstSourceForSourceSet, getSourceSet, getSourcesForSourceSet } = useGlobalContext();
   const [modelId, setModelId] = useState(defaultModelId);
@@ -79,8 +82,12 @@ export default function Browser({
   // comes from the database as usual and only each row's dashboard is read from the files.
   const listsFromFiles = Boolean(externalDashboardsUrl) && !isFeatureDashboardsFormat(externalDashboardsFormat);
   const [dashboards, setDashboards] = useState<Record<string, NeuronDashboard>>({});
-  const withDashboard = (neuron: NeuronWithPartialRelations) => {
-    const dashboard = dashboards[neuronKey(neuron)];
+  // Explanations are only in the database, so rows listed from files load theirs separately.
+  const [explanations, setExplanations] = useState<Record<string, NeuronWithPartialRelations['explanations']>>({});
+  const withDashboard = (listed: NeuronWithPartialRelations) => {
+    const key = neuronKey(listed);
+    const neuron = explanations[key] ? { ...listed, explanations: explanations[key] } : listed;
+    const dashboard = dashboards[key];
     return dashboard ? applyNeuronDashboard(neuron, dashboard) : neuron;
   };
   const shownNeuron = currentNeuron ? withDashboard(currentNeuron) : undefined;
@@ -92,6 +99,34 @@ export default function Browser({
         : null,
     [externalDashboardsUrl, currentDashboard],
   );
+
+  const loadExplanations = (page: NeuronWithPartialRelations[]) => {
+    if (page.length === 0) {
+      return;
+    }
+    fetch(`/api/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(page.map((n) => ({ modelId: n.modelId, layer: n.layer, index: Number(n.index) }))),
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        return response.json();
+      })
+      .then((neurons: NeuronWithPartialRelations[]) => {
+        const loaded = neurons
+          .filter((n) => n.explanations?.length)
+          // A row shows its first explanation over its top activation, so the positive side goes first.
+          .map((n) => [
+            neuronKey(n),
+            n.explanations?.toSorted((a, b) => Number(a.pole === 'NEGATIVE') - Number(b.pole === 'NEGATIVE')),
+          ]);
+        setExplanations((prev) => ({ ...prev, ...Object.fromEntries(loaded) }));
+      })
+      .catch((error) => console.error('error loading explanations:', error));
+  };
 
   // A page of file-backed neurons by index, with each dashboard loaded from the files.
   const loadExternalNeurons = (url: string, offset: number) => {
@@ -105,6 +140,7 @@ export default function Browser({
         .then((dashboard) => setDashboards((prev) => ({ ...prev, [neuronKey(neuron)]: dashboard })))
         .catch((error) => console.error(`error loading neuron dashboard ${neuronKey(neuron)}:`, error));
     });
+    loadExplanations(page);
     setLoadedNeurons((prevItems) => (offset === 0 ? page : [...prevItems, ...page]));
     setHasMore(end < total);
   };
@@ -341,6 +377,7 @@ export default function Browser({
             sourceSet={sourceSet}
             sourceSetChangedCallback={sourceSetChanged}
             filterToRelease={filterToRelease}
+            filterToOnlyVisible={onlyListedSets}
           />
           <LayerSelector modelId={modelId} sourceSet={sourceSet} layer={layer} layerChangedCallback={layerChanged} />
         </div>
@@ -362,7 +399,7 @@ export default function Browser({
             </div>
           </div>
           <div
-            className="relative flex flex-col overflow-auto rounded-b-lg border border-t-0 border-slate-200 shadow-md sm:flex-1"
+            className="relative flex flex-col overflow-auto rounded-b-lg border border-t-0 border-slate-200 sm:flex-1"
             ref={scrollParentRef}
             id="parentScroll"
           >

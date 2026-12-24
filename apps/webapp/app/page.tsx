@@ -5,6 +5,7 @@ import RandomFeatureLink from '@/components/random-feature-link';
 import { Button } from '@/components/shadcn/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/shadcn/card';
 import { ASSET_BASE_URL, DEFAULT_MODELID, DEFAULT_SOURCE, DEMO_MODE, IS_LOCALHOST, NEXT_PUBLIC_URL } from '@/lib/env';
+import { getJumpToFeatureIndex } from '@/lib/utils/looped-transformers';
 import { getSourceSetNameFromSource } from '@/lib/utils/source';
 import { QuestionMarkCircledIcon } from '@radix-ui/react-icons';
 import {
@@ -113,14 +114,29 @@ export default async function Page() {
         <div className="flex basis-[55%] flex-col items-center justify-center text-center text-sm sm:text-base">
           <div className="text-lg font-medium text-slate-800 sm:text-[15px]">
             Neuronpedia is an{' '}
-            <a
-              href="https://github.com/hijohnnylin/neuronpedia"
-              className="transition-all hover:text-slate-900/70 hover:underline"
-              target="_blank"
-              rel="noreferrer"
+            <CustomTooltip
+              minMargin
+              trigger={
+                <a
+                  href="https://github.com/hijohnnylin/neuronpedia"
+                  className="underline decoration-slate-400 decoration-dashed underline-offset-4 transition-all hover:text-slate-900/70 hover:decoration-solid"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  open source
+                </a>
+              }
             >
-              open source
-            </a>{' '}
+              <a
+                href="https://github.com/hijohnnylin/neuronpedia"
+                className="-mx-2.5 -my-2 flex flex-row items-center gap-x-1.5 px-2.5 py-2 hover:text-sky-700"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Github className="h-3.5 w-3.5" />
+                Click to Open
+              </a>
+            </CustomTooltip>{' '}
             <CustomTooltip
               trigger={
                 <span className="font-bold text-sky-700 transition-all hover:cursor-default hover:text-sky-600">
@@ -801,9 +817,9 @@ export default async function Page() {
                   <CustomTooltip wide trigger={<QuestionMarkCircledIcon className="h-4 w-4" />}>
                     <div className="flex flex-col">
                       A source is a group of latents/features/vectors/concepts associated with a specific model. For
-                      example, the gemma-2-2b@20-gemmascope-res-16k source contains 16,384 latents from Gemma Scope
-                      associated with the 20th layer for the residual stream hook. Sources are not always SAE
-                      features/latents - for example, the AxBench sources are {`"concepts"`}.
+                      example, the inkling-2-mini@35-residpost-matryoshka-32k source contains 32,768 latents from an SAE
+                      trained on the residual stream at layer 35. Sources are not always SAE features/latents - for
+                      example, the AxBench sources are {`"concepts"`}.
                     </div>
                   </CustomTooltip>
                 </CardTitle>
@@ -817,7 +833,8 @@ export default async function Page() {
                     openInNewTab={false}
                     defaultModelId={DEFAULT_MODELID || ''}
                     defaultSourceSet={getSourceSetNameFromSource(DEFAULT_SOURCE || '')}
-                    defaultIndex="0"
+                    defaultSource={DEFAULT_SOURCE || undefined}
+                    defaultIndex={getJumpToFeatureIndex(DEFAULT_MODELID, DEFAULT_SOURCE)}
                     filterToPublic
                     modelOnSeparateRow
                     autoFocus={false}

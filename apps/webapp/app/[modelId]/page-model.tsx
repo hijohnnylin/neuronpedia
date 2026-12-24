@@ -10,18 +10,20 @@ import SearchInferenceModelPane from '@/components/panes/search-inference-model-
 import { BreadcrumbLink, BreadcrumbPage } from '@/components/shadcn/breadcrumbs';
 import { getVisibilityBadge } from '@/components/visibility-badge';
 import { prisma } from '@/lib/db';
+import { getUnlistedReleasesForModel } from '@/lib/db/source';
 import { SearchExplanationsType } from '@/lib/utils/general';
+import { INKLING_MODEL_ID, LOOPED_TRANSFORMERS_START_LAYER } from '@/lib/utils/looped-transformers';
 import {
+  getBrowseStartForModel,
   getDefaultSourceForModel,
   getDefaultSourceSetForModel,
-  getFirstSourceForModel,
   getFirstSourceSetForModel,
 } from '@/lib/utils/source';
 import { ModelWithPartialRelations } from '@/prisma/generated/zod';
 import { Visibility } from '@prisma/client';
 
 export default async function PageModel({ model }: { model: ModelWithPartialRelations }) {
-  const [graphMetadatas, modelHeadMetrics] = await Promise.all([
+  const [graphMetadatas, modelHeadMetrics, unlistedReleases] = await Promise.all([
     prisma.graphMetadata.findMany({
       where: {
         modelId: model.id,
@@ -47,10 +49,12 @@ export default async function PageModel({ model }: { model: ModelWithPartialRela
         updatedAt: 'desc',
       },
     }),
+    getUnlistedReleasesForModel(model),
   ]);
 
   const firstSourceSet = getFirstSourceSetForModel(model, Visibility.PUBLIC, false, false);
-  const firstSource = getFirstSourceForModel(model, Visibility.PUBLIC, false, false);
+  const isInkling = model.id === INKLING_MODEL_ID;
+  const browseStart = getBrowseStartForModel(model, isInkling ? LOOPED_TRANSFORMERS_START_LAYER : undefined);
   const jumpToSourceSet = getDefaultSourceSetForModel(model, true);
   const jumpToSource = getDefaultSourceForModel(model, true);
   return (
@@ -72,8 +76,18 @@ export default async function PageModel({ model }: { model: ModelWithPartialRela
             {model.visibility !== Visibility.PUBLIC && (
               <div className="pb-1">{getVisibilityBadge(model.visibility)}</div>
             )}
-            <div className="text-lg font-bold text-slate-900 sm:text-3xl">{model.id}</div>
-            <div className="text-xs font-normal text-slate-500 sm:mt-2 sm:text-sm">{model.owner}</div>
+            <div className="text-lg font-bold text-slate-900 sm:text-3xl">
+              {(isInkling && model.displayName) || model.id}
+            </div>
+            <div className="text-xs font-normal text-slate-500 sm:mt-2 sm:text-sm">
+              {model.owner}
+              {isInkling && (
+                <>
+                  {' '}
+                  · <span className="font-mono">{model.id}</span>
+                </>
+              )}
+            </div>
           </div>
           <div className="flex flex-row justify-end gap-x-3">
             <JumpToPane
@@ -90,10 +104,8 @@ export default async function PageModel({ model }: { model: ModelWithPartialRela
         </div>
       </div>
 
-      <div className="mt-6 w-full max-w-screen-lg">
-        <div className="flex w-full flex-col items-center justify-center">
-          <ModelReleases model={model} onlyFeatured={false} includeUnlisted={false} />
-        </div>
+      <div className="mt-6 w-full max-w-screen-lg empty:hidden">
+        <ModelReleases model={model} onlyFeatured={false} includeUnlisted={false} unlistedReleases={unlistedReleases} />
       </div>
 
       {modelHeadMetrics.length > 0 && (
@@ -123,9 +135,10 @@ export default async function PageModel({ model }: { model: ModelWithPartialRela
       <div className="mt-6 flex w-full max-w-screen-lg flex-col items-center text-slate-700 xl:max-w-screen-xl 2xl:max-w-screen-2xl">
         <BrowserPane
           modelId={model.id}
-          sourceSet={firstSourceSet?.name || ''}
-          layer={firstSource?.id || ''}
+          sourceSet={browseStart.sourceSet?.name || ''}
+          layer={browseStart.source?.id || ''}
           showModel
+          onlyListedSets
         />
       </div>
 

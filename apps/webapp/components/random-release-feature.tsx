@@ -9,9 +9,13 @@ const MAX_RANDOM_FEATURE = 10000;
 export default function RandomReleaseFeature({
   release,
   callback,
+  label = 'Random',
+  className = 'text-xs',
 }: {
   release: SourceReleaseWithPartialRelations;
   callback?: () => void;
+  label?: string;
+  className?: string;
 }) {
   const router = useRouter();
   return (
@@ -32,9 +36,9 @@ export default function RandomReleaseFeature({
         }
       }}
       variant="outline"
-      className="h-10 max-h-[40px] min-h-[40px] text-xs"
+      className={`h-10 max-h-[40px] min-h-[40px] ${className}`}
     >
-      Random
+      {label}
     </Button>
   );
 }

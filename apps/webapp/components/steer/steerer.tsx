@@ -187,6 +187,20 @@ export default function Steerer({
     setSelectedFeatures([]);
   }
 
+  function selectPreset(preset: FeaturePreset) {
+    setSelectedFeatures(preset.features);
+    if (preset.steerMethod) {
+      setSteerMethod(preset.steerMethod);
+    }
+    const { prompt } = preset;
+    if (prompt) {
+      // Keep what the user typed, but replace another preset's prompt.
+      setTypedInText((text) =>
+        text.trim() === '' || featurePresets.some((other) => other.prompt === text) ? prompt : text,
+      );
+    }
+  }
+
   function loadPresets() {
     setLoadingPresets(true);
     fetch('/api/steer/presets', {
@@ -203,10 +217,7 @@ export default function Steerer({
         if (initialPreset) {
           const preset = data.featurePresets.find((p) => p.alias === initialPreset);
           if (preset) {
-            setSelectedFeatures(preset.features);
-            if (preset.steerMethod) {
-              setSteerMethod(preset.steerMethod);
-            }
+            selectPreset(preset);
           }
         }
       })
@@ -679,7 +690,7 @@ export default function Steerer({
                   presetIsSelected={presetIsSelected}
                   selectedFeatures={selectedFeatures}
                   setSelectedFeatures={setSelectedFeatures}
-                  setSteerMethod={setSteerMethod}
+                  selectPreset={selectPreset}
                   setShowSettingsOnMobile={setShowSettingsOnMobile}
                   deleteUserVector={deleteUserVector}
                   loadSavedSteerOutput={loadSavedSteerOutput}

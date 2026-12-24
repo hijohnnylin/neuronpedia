@@ -67,7 +67,7 @@ describe('loopPositionOf', () => {
     expect(loopPositionOf(meta, 99)).toBeNull();
   });
   it('labels the position', () => {
-    expect(loopPositionLabel(loopPositionOf(meta, 4)!)).toBe('Physical layer 2, pass 2 of 3');
-    expect(loopPositionLabel(loopPositionOf(meta, 0)!)).toBe('Physical layer 0, outside the loop');
+    expect(loopPositionLabel(loopPositionOf(meta, 4)!)).toBe('Weights layer 2, pass 2 of 3');
+    expect(loopPositionLabel(loopPositionOf(meta, 0)!)).toBe('Weights layer 0, outside the loop');
   });
 });

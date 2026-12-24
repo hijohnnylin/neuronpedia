@@ -207,6 +207,17 @@ def _widest_source_dims(sources: list[str]) -> tuple[int, int]:
     )
 
 
+def _source_hook(manager: SAEManager, source: str) -> str:
+    """The hook a source reads, or the source name itself for a source the manager has no record
+    of. Such a source still gets costed (at the fallback width) and the endpoint rejects it; the
+    manager returns None for it rather than raising, so both are handled here."""
+    try:
+        hook = manager.get_sae_hook(source)
+    except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
+        return source
+    return hook if hook is not None else source
+
+
 def _capture_bytes(sources: list[str], n_tokens: int, batch: int = 1) -> int:
     """The capture cache: one [batch, n_tokens, d_in] tensor per DISTINCT hook.
 
@@ -217,10 +228,7 @@ def _capture_bytes(sources: list[str], n_tokens: int, batch: int = 1) -> int:
     manager = SAEManager.get_instance()
     widths_by_hook: dict[str, int] = {}
     for source in sources:
-        try:
-            hook = manager.get_sae_hook(source)
-        except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
-            hook = source
+        hook = _source_hook(manager, source)
         width = expert_capture_width(hook, manager.get_d_in(source) or _FALLBACK_D_IN)
         widths_by_hook[hook] = max(widths_by_hook.get(hook, 0), width)
     return batch * n_tokens * sum(widths_by_hook.values()) * _model_dtype_bytes()
@@ -254,10 +262,7 @@ EXPERT_TOKEN_CHUNK = 256
 
 def _hook_capture_bytes(source: str, n_tokens: int) -> int:
     manager = SAEManager.get_instance()
-    try:
-        hook = manager.get_sae_hook(source)
-    except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
-        hook = source
+    hook = _source_hook(manager, source)
     return n_tokens * expert_capture_width(hook, manager.get_d_in(source) or _FALLBACK_D_IN) * _model_dtype_bytes()
 
 
@@ -272,10 +277,7 @@ def capture_groups(sources: list[str], n_tokens: int) -> list[list[str]]:
     hooks: set[str] = set()
     used = 0
     for source in sources:
-        try:
-            hook = manager.get_sae_hook(source)
-        except Exception:  # noqa: BLE001 - unknown source; the endpoint will reject it
-            hook = source
+        hook = _source_hook(manager, source)
         cost = 0 if hook in hooks else _hook_capture_bytes(source, n_tokens)
         if groups and used + cost > CAPTURE_GROUP_BYTES and hook not in hooks:
             groups.append([])
@@ -311,7 +313,7 @@ def _routed_expert_visit_bytes(sources: list[str], n_tokens: int) -> int | None:
         return None
     peak = 0
     for source in sources:
-        hook = manager.get_sae_hook(source)
+        hook = _source_hook(manager, source)
         width = manager.get_d_in(source) or _FALLBACK_D_IN
         routed = expert_capture_width(hook, width)
         if expert_neuron_layer(hook) is None or routed == width:

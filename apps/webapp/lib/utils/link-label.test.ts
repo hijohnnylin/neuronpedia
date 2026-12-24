@@ -18,6 +18,14 @@ describe('externalLinkLabel', () => {
     expect(externalLinkLabel('https://huggingface.co/')).toBe('huggingface.co');
   });
 
+  it('shows a Hugging Face link with only its owner when asked to', () => {
+    expect(externalLinkLabel('https://huggingface.co/thinkingmachines/Inkling-2-Mini', true)).toBe(
+      'huggingface.co/thinkingmachines',
+    );
+    expect(externalLinkLabel('https://huggingface.co/datasets/owner/data', true)).toBe('huggingface.co/datasets/owner');
+    expect(externalLinkLabel('https://thinkingmachines.ai/news/inkling-2-mini/', true)).toBe('thinkingmachines.ai');
+  });
+
   it('returns a malformed url as it is', () => {
     expect(externalLinkLabel('not a url')).toBe('not a url');
   });

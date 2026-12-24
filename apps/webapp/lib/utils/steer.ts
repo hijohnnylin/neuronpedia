@@ -132,6 +132,7 @@ export type FeaturePreset = {
   exampleDefaultOutputId?: string;
   steerMethod?: NPSteerMethod;
   alias?: string; // can directly link to this preset from URL
+  prompt?: string; // put in the message box when the preset is selected
 };
 
 export type SteerPreset = {

@@ -402,3 +402,14 @@ neuronpedia/icalens-qwen3.6-27b:
     neuronpedia: qwen3.6-27b/62-icalens-res
   - path: blocks.63.hook_resid_post
     neuronpedia: qwen3.6-27b/63-icalens-res
+# Inkling 2 Mini: Matryoshka SAEs (32k latents) on the MLP input at visits 24 and 36 and the
+# residual stream after visit 35. Visits count the looped trunk, so they run 0-47.
+neuronpedia/inkling-2-mini-saes:
+  model: thinkingmachines/Inkling-2-Mini
+  saes:
+  - path: mlpin-matryoshka-32k/layer_24
+    neuronpedia: inkling-2-mini/24-mlpin-matryoshka-32k
+  - path: mlpin-matryoshka-32k/layer_36
+    neuronpedia: inkling-2-mini/36-mlpin-matryoshka-32k
+  - path: residpost-matryoshka-32k/layer_35
+    neuronpedia: inkling-2-mini/35-residpost-matryoshka-32k

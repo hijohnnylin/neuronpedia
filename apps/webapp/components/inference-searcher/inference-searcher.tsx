@@ -12,7 +12,14 @@ import {
 import { Button } from '@/components/shadcn/button';
 import { DEFAULT_MODELID, DEFAULT_SOURCESET } from '@/lib/env';
 import { replaceHtmlAnomalies } from '@/lib/utils/activations';
-import { getFirstSourceSetForModel, keepNeuronsOnModelChange, NEURONS_SOURCESET } from '@/lib/utils/source';
+import { removeQueryParams } from '@/lib/utils/remove-query-params';
+import {
+  getFirstSourceSetForModel,
+  getSourceSetNameFromSource,
+  keepNeuronsOnModelChange,
+  NEURONS_SOURCESET,
+  sourceSetIgnoresDensity,
+} from '@/lib/utils/source';
 import { SourceSetWithPartialRelations } from '@/prisma/generated/zod';
 import { useRouter } from '@bprogress/next';
 import { Visibility } from '@prisma/client';
@@ -72,11 +79,13 @@ export default function InferenceSearcher({
   const loadResultsInNewPage = q === undefined;
 
   // BOS filtering is applied by /api/search-all (it's sent the
-  // `ignoreBos` flag), so only density is filtered here. Some sources (ICA, MLP neurons)
-  // are dense everywhere, so the filter is skipped when it would hide every result.
+  // `ignoreBos` flag), so only density is filtered here. Neurons and ICA components are dense everywhere, so their
+  // results are never filtered. For others, the filter is skipped when it would hide every result.
+  const resultsSourceSet = searchResults[0] ? getSourceSetNameFromSource(searchResults[0].layer) : sourceSet;
+  const canHideDense = !sourceSetIgnoresDensity(resultsSourceSet);
   const sparseResults = searchResults.filter((result) => !(result.neuron && result.neuron.frac_nonzero > 0.01));
   const allResultsDense = sparseResults.length === 0 && searchResults.length > 0;
-  const shownResults = hideDense && !allResultsDense ? sparseResults : searchResults;
+  const shownResults = canHideDense && hideDense && !allResultsDense ? sparseResults : searchResults;
   const hiddenDenseCount = searchResults.length - shownResults.length;
 
   function makeUrl(query: string) {
@@ -163,14 +172,14 @@ export default function InferenceSearcher({
     }
   }, [q]);
 
-  // update the URL with query param for the search
+  // Update the URL with query param for the search. This replaces the history entry: going back to an earlier one
+  // would not bring back its results, so Back would seem to do nothing.
   useEffect(() => {
     if (exploreState === InferenceActivationAllState.LOADED && formRef.current) {
-      window.history.pushState({}, '', makeUrl(formRef.current.values.searchQuery));
+      window.history.replaceState({}, '', makeUrl(formRef.current.values.searchQuery));
       setAvailableLayers(getSourcesForSourceSet(modelId, sourceSet, isUnlistedModel(modelId), true, false));
     } else {
-      // remove query params
-      window.history.pushState({}, '', document.location.toString().split(/[?#]/)[0]);
+      removeQueryParams();
     }
     if (exploreState === InferenceActivationAllState.RUNNING) {
       setNeedsReloadSearch(false);
@@ -325,33 +334,35 @@ export default function InferenceSearcher({
                   Hide Dashboards
                 </ToggleGroup.Item>
               </ToggleGroup.Root>
-              <ToggleGroup.Root
-                className="inline-flex flex-1 overflow-hidden rounded border border-slate-300 bg-slate-300 px-0 py-0 sm:rounded"
-                type="single"
-                defaultValue={hideDense ? 'hide' : 'show'}
-                value={hideDense ? 'hide' : 'show'}
-                onValueChange={(value) => {
-                  setHideDense(value === 'hide');
-                }}
-                aria-label="Show results where activation density is > 1%"
-              >
-                <ToggleGroup.Item
-                  key="show"
-                  className="flex-auto items-center rounded-l px-1 py-1 text-[10px] font-medium text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-                  value="show"
-                  aria-label="show"
+              {canHideDense && (
+                <ToggleGroup.Root
+                  className="inline-flex flex-1 overflow-hidden rounded border border-slate-300 bg-slate-300 px-0 py-0 sm:rounded"
+                  type="single"
+                  defaultValue={hideDense ? 'hide' : 'show'}
+                  value={hideDense ? 'hide' : 'show'}
+                  onValueChange={(value) => {
+                    setHideDense(value === 'hide');
+                  }}
+                  aria-label="Show results where activation density is > 1%"
                 >
-                  Show &gt;1% Density
-                </ToggleGroup.Item>
-                <ToggleGroup.Item
-                  key="hide"
-                  className="flex-auto items-center rounded-r px-1 py-1 text-[10px] font-medium text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
-                  value="hide"
-                  aria-label="hide"
-                >
-                  Hide &gt;1% Density
-                </ToggleGroup.Item>
-              </ToggleGroup.Root>
+                  <ToggleGroup.Item
+                    key="show"
+                    className="flex-auto items-center rounded-l px-1 py-1 text-[10px] font-medium text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                    value="show"
+                    aria-label="show"
+                  >
+                    Show &gt;1% Density
+                  </ToggleGroup.Item>
+                  <ToggleGroup.Item
+                    key="hide"
+                    className="flex-auto items-center rounded-r px-1 py-1 text-[10px] font-medium text-slate-500 transition-all hover:bg-slate-100 data-[state=on]:bg-white data-[state=on]:text-slate-600 sm:px-4 sm:text-[11px]"
+                    value="hide"
+                    aria-label="hide"
+                  >
+                    Hide &gt;1% Density
+                  </ToggleGroup.Item>
+                </ToggleGroup.Root>
+              )}
               <ToggleGroup.Root
                 className="inline-flex flex-1 overflow-hidden rounded border border-slate-300 bg-slate-300 px-0 py-0 sm:rounded"
                 type="single"
@@ -458,7 +469,7 @@ export default function InferenceSearcher({
                 </button>
               </div>
             )}
-            {exploreState === InferenceActivationAllState.LOADED && hideDense && allResultsDense && (
+            {exploreState === InferenceActivationAllState.LOADED && canHideDense && hideDense && allResultsDense && (
               <div className="flex w-full flex-row items-center justify-center bg-slate-100 py-2 text-[13px] text-slate-600">
                 All results have a density above 1%, so none are hidden.
               </div>

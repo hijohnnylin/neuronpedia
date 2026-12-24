@@ -1085,6 +1085,29 @@ export const tokenizeText = async (modelId: string, text: string, prependBos: bo
   );
 };
 
+const modelHasBosResults = new Map<string, boolean>();
+
+/** Whether the model's tokenizer puts a BOS token before a text. Inkling and Qwen3 have none. */
+export const modelHasBos = async (modelId: string): Promise<boolean> => {
+  const known = modelHasBosResults.get(modelId);
+  if (known !== undefined) {
+    return known;
+  }
+  try {
+    const [plain, withBos] = await Promise.all([
+      tokenizeText(modelId, 'Hello', false),
+      tokenizeText(modelId, 'Hello', true),
+    ]);
+    const hasBos = withBos.tokens.length > plain.tokens.length;
+    modelHasBosResults.set(modelId, hasBos);
+    return hasBos;
+  } catch (error) {
+    // A saved search needs no inference server, so do not fail it. Most models have a BOS token.
+    console.error(`could not check if ${modelId} has a BOS token:`, error);
+    return true;
+  }
+};
+
 export const getVectorFromInstance = async (
   modelId: string,
   source: string,

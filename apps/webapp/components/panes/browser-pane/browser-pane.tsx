@@ -7,12 +7,14 @@ export default function BrowserPane({
   layer,
   showModel,
   filterToRelease,
+  onlyListedSets,
 }: {
   modelId: string;
   sourceSet: string;
   layer: string;
   showModel: boolean;
   filterToRelease?: string;
+  onlyListedSets?: boolean;
 }) {
   return (
     <div className="hidden w-full flex-1 flex-col items-start pb-0 pt-0 sm:flex">
@@ -29,6 +31,7 @@ export default function BrowserPane({
             defaultLayer={layer}
             showModel={showModel}
             filterToRelease={filterToRelease}
+            onlyListedSets={onlyListedSets}
           />
         </CardContent>
       </Card>

@@ -5,8 +5,8 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDownIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-function gridStyle(count: number) {
-  const columns = Math.max(1, Math.min(count, count > 48 ? 16 : 12));
+function gridStyle(count: number, maxColumns = count > 48 ? 16 : 12) {
+  const columns = Math.max(1, Math.min(count, maxColumns));
   return { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
 }
 
@@ -120,6 +120,36 @@ export default function LayerGridSelector({
   );
 }
 
+// The grid itself, for picking one layer.
+export function LayerGrid({
+  layers,
+  layer,
+  maxColumns,
+  onSelect,
+}: {
+  layers: string[];
+  layer?: string;
+  maxColumns?: number;
+  onSelect: (layer: string) => void;
+}) {
+  return (
+    <div className="grid gap-0.5" style={gridStyle(layers.length, maxColumns)}>
+      {layers.map((l) => (
+        <button
+          key={l}
+          type="button"
+          title={l}
+          aria-pressed={l === layer}
+          onClick={() => onSelect(l)}
+          className={`${CELL_CLASS} ${l === layer ? CELL_ON : CELL_OFF}`}
+        >
+          {layerLabel(l)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Picks one layer on a grid of small numbers.
 export function LayerGridPicker({
   layers,
@@ -146,23 +176,14 @@ export function LayerGridPicker({
           className="z-30 select-none rounded-md border border-slate-300 bg-white p-2 shadow"
           sideOffset={5}
         >
-          <div className="grid gap-0.5" style={gridStyle(layers.length)}>
-            {layers.map((l) => (
-              <button
-                key={l}
-                type="button"
-                title={l}
-                aria-pressed={l === layer}
-                onClick={() => {
-                  onChange(l);
-                  setOpen(false);
-                }}
-                className={`${CELL_CLASS} ${l === layer ? CELL_ON : CELL_OFF}`}
-              >
-                {layerLabel(l)}
-              </button>
-            ))}
-          </div>
+          <LayerGrid
+            layers={layers}
+            layer={layer}
+            onSelect={(l) => {
+              onChange(l);
+              setOpen(false);
+            }}
+          />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

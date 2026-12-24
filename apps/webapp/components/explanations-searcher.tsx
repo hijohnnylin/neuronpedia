@@ -14,9 +14,14 @@ import { replaceHtmlAnomalies } from '@/lib/utils/activations';
 import { EXPLANATIONTYPE_HUMAN } from '@/lib/utils/autointerp';
 import { hasActivationTokens, hasFeatureId } from '@/lib/utils/explanation-result';
 import { SearchExplanationsResponse, SearchExplanationsType } from '@/lib/utils/general';
+import { removeQueryParams } from '@/lib/utils/remove-query-params';
 import { getAdditionalInfoFromSource, getLayerNumAsStringFromSource } from '@/lib/utils/source';
 import { replaceSteerModelIdIfNeeded } from '@/lib/utils/steer';
-import { ExplanationWithPartialRelations, NeuronWithPartialRelations } from '@/prisma/generated/zod';
+import {
+  ExplanationWithPartialRelations,
+  NeuronWithPartialRelations,
+  SourceReleaseWithPartialRelations,
+} from '@/prisma/generated/zod';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Select from '@radix-ui/react-select';
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
@@ -32,6 +37,14 @@ enum ExplanationSearchState {
   DEFAULT,
   SEARCHING,
   LOADED,
+}
+
+// The source set the search starts on for a model: the site's default one for the default model, else the first.
+function startSourceSet(modelId: string, names: string[]) {
+  if (modelId === DEFAULT_MODELID && names.includes(DEFAULT_SOURCESET)) {
+    return DEFAULT_SOURCESET;
+  }
+  return names[0] ?? DEFAULT_SOURCESET;
 }
 
 export default function ExplanationsSearcher({
@@ -53,6 +66,7 @@ export default function ExplanationsSearcher({
   onClickResultCallback,
   filterToInferenceEnabled = false,
   neverChangePageOnSearch = false,
+  pageRelease,
 }: {
   initialSearchQuery?: string;
   initialSelectedLayers?: string[];
@@ -72,6 +86,7 @@ export default function ExplanationsSearcher({
   onClickResultCallback?: (result: ExplanationWithPartialRelations) => void;
   filterToInferenceEnabled?: boolean;
   neverChangePageOnSearch?: boolean;
+  pageRelease?: SourceReleaseWithPartialRelations;
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -91,11 +106,7 @@ export default function ExplanationsSearcher({
   const [modelId, setModelId] = useState(initialModelId || DEFAULT_MODELID || getDefaultModel()?.id || DEFAULT_MODELID);
   const [sourceSet, setSourceSet] = useState(
     initialSourceSetName ||
-      (modelId
-        ? getSourceSetsForModelId(modelId).length > 0
-          ? getSourceSetsForModelId(modelId)[0].name
-          : DEFAULT_SOURCESET
-        : DEFAULT_SOURCESET),
+      startSourceSet(modelId, modelId ? getSourceSetsForModelId(modelId).map((ss) => ss.name) : []),
   );
   const [selectedLayers, setSelectedLayers] = useState<string[] | undefined>(initialSelectedLayers);
   const [needsReloadSearch, setNeedsReloadSearch] = useState(false);
@@ -146,9 +157,13 @@ export default function ExplanationsSearcher({
 
   const modelIdChanged = (newModelId: string) => {
     setModelId(newModelId);
-    const newSourceSet =
-      getSourceSetsForModelId(newModelId).sort((a, b) => a.name.localeCompare(b.name))[0]?.name ?? DEFAULT_SOURCESET;
-    setSourceSet(newSourceSet);
+    const names = getSourceSetsForModelId(newModelId).map((ss) => ss.name);
+    setSourceSet(
+      startSourceSet(
+        newModelId,
+        names.toSorted((a, b) => a.localeCompare(b)),
+      ),
+    );
     setSelectedLayers([]);
   };
 
@@ -274,14 +289,14 @@ export default function ExplanationsSearcher({
     }
   }
 
-  // update the URL with query param for the search
+  // Update the URL with query param for the search. This replaces the history entry: going back to an earlier one
+  // would not bring back its results, so Back would seem to do nothing.
   useEffect(() => {
     if (!isSteerSearch) {
       if (searchState === ExplanationSearchState.LOADED && formRef.current) {
-        window.history.pushState({}, '', makeUrl(formRef.current.values.searchQuery));
+        window.history.replaceState({}, '', makeUrl(formRef.current.values.searchQuery));
       } else {
-        // remove query params
-        window.history.pushState({}, '', document.location.toString().split(/[?#]/)[0]);
+        removeQueryParams();
       }
     }
     if (searchState === ExplanationSearchState.SEARCHING) {
@@ -313,7 +328,7 @@ export default function ExplanationsSearcher({
         className={`z-10 flex w-full flex-col items-start justify-center transition-all sm:max-w-screen-lg ${!isEmbed && 'sticky'} ${isSteerSearch ? 'pt-0' : 'top-12 pt-2'}`}
       >
         <div className="flex w-full flex-col items-center justify-center">
-          <Tabs value={selectedTab} className="min-w-[400px] max-w-[400px]">
+          <Tabs value={selectedTab} className="w-full max-w-[400px] sm:min-w-[400px]">
             <TabsList className={`mb-0 w-full ${!showTabs && 'hidden'}`}>
               <TabsTrigger
                 value={SearchExplanationsType.BY_ALL}
@@ -356,6 +371,7 @@ export default function ExplanationsSearcher({
             <TabsContent value={SearchExplanationsType.BY_RELEASE} className="mb-2">
               <ReleaseSelector
                 defaultReleaseName={selectedRelease}
+                pageRelease={pageRelease}
                 onReleaseChange={(releaseName: string) => {
                   setSelectedRelease(releaseName);
                 }}
@@ -373,7 +389,7 @@ export default function ExplanationsSearcher({
               )}
             </TabsContent>
             <TabsContent value={SearchExplanationsType.BY_SOURCE} className="mb-2">
-              <div className="flex w-full flex-row items-center justify-center gap-x-2 text-center font-sans text-xs font-medium uppercase leading-none text-slate-500">
+              <div className="flex w-full flex-row flex-wrap items-center justify-center gap-x-2 gap-y-2 text-center font-sans text-xs font-medium uppercase leading-none text-slate-500 sm:flex-nowrap">
                 {showModelSelector && (
                   <div className="flex flex-col font-mono">
                     <ModelSelector

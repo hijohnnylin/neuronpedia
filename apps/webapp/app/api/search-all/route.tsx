@@ -16,7 +16,13 @@ import {
   INFERENCE_ACTIVATION_USER_ID_DO_NOT_INCLUDE_IN_PUBLIC_ACTIVATIONS,
   PUBLIC_ACTIVATIONS_USER_IDS,
 } from '@/lib/env';
-import { runInferenceActivationAll } from '@/lib/utils/inference';
+import { modelHasBos, runInferenceActivationAll, tokenizeText } from '@/lib/utils/inference';
+import {
+  FIRST_TOKEN_EXTRA_RESULTS,
+  indexesWithoutFirstToken,
+  topWithoutFirstToken,
+  withoutFirstToken,
+} from '@/lib/utils/search-first-token';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
 
@@ -77,7 +83,7 @@ const DEFAULT_DENSITY_THRESHOLD = -1;
  *                 default:
  *                   - 1
  *               ignoreBos:
- *                 description: Don't return results where the top token activation is the BOS token.
+ *                 description: Don't return results where the top token activation is the BOS token. If the model has no BOS token, the first token is left out instead (single text only).
  *                 type: boolean
  *                 default: true
  *               densityThreshold:
@@ -225,8 +231,12 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
     return NextResponse.json({ results: batchResults });
   }
-  // see if we found this before. The cache key has no ranking method, so percentile searches skip it.
-  const savedSearch = rankByPercentile
+  const skipFirstToken = ignoreBos && sortIndexes.length === 0 && !(await modelHasBos(modelId));
+
+  // see if we found this before. The cache key has no ranking method, so percentile searches skip it, and so do
+  // searches without the first token, which have older results saved under the same key.
+  const useSavedSearch = !rankByPercentile && !skipFirstToken;
+  const savedSearch = !useSavedSearch
     ? null
     : await prisma.savedSearch.findUnique({
         where: {
@@ -308,13 +318,22 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     });
   } else {
     console.log('no saved search found');
+    let rankIndexes = sortIndexes;
+    let numToRequest = numResults;
+    if (skipFirstToken && rankByPercentile) {
+      rankIndexes = indexesWithoutFirstToken((await tokenizeText(modelId, body.text, false)).tokens.length);
+    } else if (skipFirstToken) {
+      // Without percentiles, the inference server ranks by the sum over the tokens given, not by the max. So ask for
+      // more results and rank them here.
+      numToRequest += FIRST_TOKEN_EXTRA_RESULTS * Math.max(selectedLayers.length, 1);
+    }
     const result: ActivationAllResponse = (await runInferenceActivationAll(
       modelId,
       sourceSetName,
       body.text,
-      numResults,
+      numToRequest,
       selectedLayers,
-      sortIndexes,
+      rankIndexes,
       ignoreBos,
       request.user,
       rankByPercentile,
@@ -322,6 +341,15 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
     console.log('got activations: ', result.activations.length);
     console.log('got tokens: ', result.tokens.length);
+
+    // A text of one token has nothing else to rank by.
+    if (skipFirstToken && result.tokens.length > 1) {
+      result.activations = rankByPercentile
+        ? result.activations.map(withoutFirstToken)
+        : topWithoutFirstToken(result.activations, numResults);
+    } else {
+      result.activations = result.activations.slice(0, numResults);
+    }
 
     const neuronData = await getNeuronsForSearcher(modelId, sourceSetName, result, request.user);
     console.log('got neurons');
@@ -393,7 +421,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   };
 
   // if not a cached retrieval, make savedsearch
-  if (!savedSearch && !hasMissingNeuron && !rankByPercentile) {
+  if (!savedSearch && !hasMissingNeuron && useSavedSearch) {
     // look up the userid to use for creating search
     if (request.user) {
       // eslint-disable-next-line
