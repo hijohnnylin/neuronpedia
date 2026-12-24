@@ -29,6 +29,25 @@ _DTYPES = {
     "float32": torch.float32,
 }
 
+# The node CUDA opens to manage GPU memory. Absent on a machine without an NVIDIA driver.
+UVM_DEVICE = "/dev/nvidia-uvm"
+
+
+def check_gpu_driver(device_path: str = UVM_DEVICE) -> None:
+    """Raise if the NVIDIA memory driver refuses new clients.
+
+    When the driver fails on the host, a process that already holds a CUDA context can keep
+    running small forward passes on resources it opened earlier, while anything that needs new
+    ones fails. Opening the device is what a new client does first, so it catches that state.
+    """
+    try:
+        fd = os.open(device_path, os.O_RDWR | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        raise RuntimeError(f"GPU driver is not accepting new clients: {e}") from e
+    os.close(fd)
+
 
 def get_model_engine() -> Literal["nnsight", "transformerlens", "interp_engine"]:
     """Resolve and validate MODEL_ENGINE. Defaults to interp_engine.

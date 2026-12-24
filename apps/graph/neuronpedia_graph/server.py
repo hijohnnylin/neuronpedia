@@ -33,7 +33,7 @@ from neuronpedia_graph.chat_prompt import (
     unsteerable_token_positions,
 )
 from neuronpedia_graph.model_ids import hf_model_id_to_np_model_id
-from neuronpedia_graph.runtime_env import get_device, get_model_dtype, get_model_engine
+from neuronpedia_graph.runtime_env import check_gpu_driver, get_device, get_model_dtype, get_model_engine
 from neuronpedia_graph.schemas import (
     CheckBusyResponse,
     ForwardPassRequest,
@@ -576,7 +576,8 @@ async def check_busy():
 
 
 def _gpu_report() -> list[HealthGpu]:
-    """Free and total memory per visible CUDA card. Raises on a poisoned context."""
+    """Free and total memory per visible CUDA card. Raises on a poisoned context or a failed driver."""
+    check_gpu_driver()
     if not torch.cuda.is_available():
         return []
     report: list[HealthGpu] = []

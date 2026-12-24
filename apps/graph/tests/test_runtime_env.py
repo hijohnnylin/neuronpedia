@@ -1,12 +1,14 @@
 """Pins the two properties of `runtime_env` that are easy to undo by tidying it up."""
 
 import ast
+import errno
+import os
 from pathlib import Path
 
 import pytest
 import torch
 
-from neuronpedia_graph.runtime_env import MODEL_ENGINES, get_model_dtype, get_model_engine
+from neuronpedia_graph.runtime_env import MODEL_ENGINES, check_gpu_driver, get_model_dtype, get_model_engine
 
 MODULE_PATH = Path(__file__).parents[1] / "neuronpedia_graph" / "runtime_env.py"
 
@@ -47,3 +49,21 @@ def test_nothing_is_resolved_at_import_time():
         if isinstance(node, ast.Attribute) and node.attr in {"getenv", "environ"}
     ]
     assert top_level_env_reads == [], "runtime_env must read the environment inside functions only"
+
+
+def test_gpu_driver_check_raises_when_the_device_cannot_be_opened(monkeypatch):
+    """The state a failed host driver leaves behind: the node is there, opening it is an I/O error."""
+
+    def fail(path, flags):
+        raise OSError(errno.EIO, os.strerror(errno.EIO), path)
+
+    monkeypatch.setattr(os, "open", fail)
+    with pytest.raises(RuntimeError, match="not accepting new clients"):
+        check_gpu_driver()
+
+
+def test_gpu_driver_check_passes_when_the_device_opens_or_is_absent(tmp_path):
+    device = tmp_path / "nvidia-uvm"
+    check_gpu_driver(str(device))
+    device.touch()
+    check_gpu_driver(str(device))
