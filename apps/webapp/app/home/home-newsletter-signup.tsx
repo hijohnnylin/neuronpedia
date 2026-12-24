@@ -79,7 +79,7 @@ export default function HomeNewsletterSignup({ latestPost }: { latestPost?: Late
       {latestPost && (
         <Link
           href={`/blog/${latestPost.slug}`}
-          className="group flex min-w-0 flex-1 flex-col items-center justify-center bg-sky-100 px-3 py-2 transition-all hover:border-sky-300 hover:bg-sky-200 sm:py-3"
+          className="group flex min-w-0 flex-1 flex-col items-center justify-center bg-sky-100 px-3 py-2 transition-all hover:border-sky-300 hover:bg-sky-200 sm:px-7 sm:py-4"
         >
           <div className="mb-1 flex flex-row items-center justify-start gap-x-2 sm:mb-1">
             {/* <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Latest Post</div> */}
@@ -131,7 +131,7 @@ export default function HomeNewsletterSignup({ latestPost }: { latestPost?: Late
                 onKeyUp={(e) => {
                   if (e.key === 'Enter') handleSubmit();
                 }}
-                className="mx-0 w-full flex-1 rounded-none rounded-b-none border border-b-0 border-none border-slate-200 bg-slate-50 pt-5 text-center text-[12.5px] leading-none outline-none ring-0 placeholder:text-slate-400 focus:border-sky-600 focus:bg-sky-50 focus:outline-none focus:ring-0 focus:ring-sky-600"
+                className="mx-0 w-full flex-1 rounded-none rounded-b-none border border-b-0 border-none border-slate-200 bg-slate-50 pt-5 text-center text-[12.5px] leading-none outline-none ring-0 placeholder:text-slate-400 focus:border-sky-600 focus:bg-sky-50 focus:outline-none focus:ring-0 focus:ring-sky-600 sm:min-h-[56px]"
               />
               <Button
                 disabled={submitDisabled}

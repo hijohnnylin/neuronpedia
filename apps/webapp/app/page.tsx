@@ -204,7 +204,7 @@ export default async function Page() {
         </div>
       </div>
 
-      <div className="mx-2 mb-2 mt-2 flex w-full max-w-screen-sm flex-col items-center justify-center overflow-hidden border border-slate-200 bg-white shadow-md sm:mb-1 sm:mt-3 sm:rounded-xl">
+      <div className="mx-2 mb-2 mt-2 flex w-full max-w-screen-sm flex-col items-center justify-center overflow-hidden border border-slate-200 bg-white shadow-md sm:mb-1 sm:mt-3 sm:max-w-[672px] sm:rounded-xl">
         <HomeNewsletterSignup latestPost={latestPost} />
       </div>
 
