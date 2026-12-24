@@ -79,7 +79,7 @@ export default function HomeNewsletterSignup({ latestPost }: { latestPost?: Late
       {latestPost && (
         <Link
           href={`/blog/${latestPost.slug}`}
-          className="group flex flex-1 flex-col items-center justify-center bg-sky-100 px-3 py-2 transition-all hover:border-sky-300 hover:bg-sky-200 sm:py-3"
+          className="group flex min-w-0 flex-1 flex-col items-center justify-center bg-sky-100 px-3 py-2 transition-all hover:border-sky-300 hover:bg-sky-200 sm:py-3"
         >
           <div className="mb-1 flex flex-row items-center justify-start gap-x-2 sm:mb-1">
             {/* <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Latest Post</div> */}
@@ -94,10 +94,16 @@ export default function HomeNewsletterSignup({ latestPost }: { latestPost?: Late
               })()}{' '}
             </div>
           </div>
-          <div className="text-center text-[12px] font-semibold leading-snug text-sky-700 group-hover:text-sky-800">
+          <div
+            title={latestPost.title}
+            className="w-full truncate text-center text-[16px] font-bold leading-snug text-sky-700 group-hover:text-sky-800"
+          >
             {latestPost.title}
           </div>
-          <div className="mt-[3px] hidden text-center text-[10.5px] font-medium leading-snug text-slate-500 group-hover:text-sky-600 sm:block">
+          <div
+            title={latestPost.description}
+            className="mt-[3px] hidden w-full truncate text-center text-[10.5px] font-medium leading-snug text-slate-500 group-hover:text-sky-600 sm:block"
+          >
             {latestPost.description}
           </div>
         </Link>

@@ -170,6 +170,14 @@ const MODEL_LENS_INFO: Record<string, ModelLensInfo> = {
     jppPath: 'qwen3.6-27b/jpp/Salesforce-wikitext/Qwen3.6-27B_jpp_lens.pt',
     maxLength: 4096,
   },
+  'inkling-2-mini': {
+    hfModelId: 'thinkingmachines/Inkling-2-Mini',
+    lensRevision: '4f6b84bb9b89a0568261b47f9c244dd2681a8184',
+    jlensPath: 'inkling-2-mini/jlens/Salesforce-wikitext/Inkling-2-Mini_jacobian_lens.pt',
+    jppPath: 'inkling-2-mini/jpp/Salesforce-wikitext/Inkling-2-Mini_jpp_lens.pt',
+    quantization: 'nvfp4',
+    maxLength: 2048,
+  },
   'gemma-3-12b': {
     hfModelId: 'google/gemma-3-12b-pt',
     jlensPath: 'gemma-3-12b/jlens/Salesforce-wikitext/gemma-3-12b-pt_jacobian_lens.pt',
