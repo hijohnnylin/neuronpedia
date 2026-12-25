@@ -1,4 +1,4 @@
-import { INKLING_FULLY_SCORED_LAYERS, INKLING_LAYER_SCORES } from '@/lib/utils/inkling-layer-scores';
+import { INKLING_LAYER_SCORES } from '@/lib/utils/inkling-layer-scores';
 
 type Rgb = [number, number, number];
 
@@ -27,9 +27,9 @@ function scoreColor(score: number) {
 }
 
 // By layer: the background color, and the note in the tooltip.
-export const LAYER_SCORE_SHADES = INKLING_LAYER_SCORES.map((score, layer) => ({
+export const LAYER_SCORE_SHADES = INKLING_LAYER_SCORES.map((score) => ({
   background: scoreColor(score),
-  note: `Average Score ${score.toFixed(3)}${INKLING_FULLY_SCORED_LAYERS.includes(layer) ? '' : ' (1% sample)'}`,
+  note: `Average Score ${score.toFixed(3)}`,
 }));
 
 // The color scale of the shades, for the legends.
