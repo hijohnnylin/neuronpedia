@@ -17,6 +17,7 @@ import {
   PUBLIC_ACTIVATIONS_USER_IDS,
 } from '@/lib/env';
 import { modelHasBos, runInferenceActivationAll, tokenizeText } from '@/lib/utils/inference';
+import { fitsSavedSearchIndex } from '@/lib/utils/saved-search';
 import {
   FIRST_TOKEN_EXTRA_RESULTS,
   indexesWithoutFirstToken,
@@ -420,8 +421,18 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     sortIndexes,
   };
 
+  const canSaveSearch =
+    useSavedSearch &&
+    fitsSavedSearchIndex({
+      modelId,
+      query: body.text,
+      selectedLayers,
+      sourceSet: sourceSetName,
+      sortByIndexes: sortIndexes,
+    });
+
   // if not a cached retrieval, make savedsearch
-  if (!savedSearch && !hasMissingNeuron && useSavedSearch) {
+  if (!savedSearch && !hasMissingNeuron && canSaveSearch) {
     // look up the userid to use for creating search
     if (request.user) {
       // eslint-disable-next-line
