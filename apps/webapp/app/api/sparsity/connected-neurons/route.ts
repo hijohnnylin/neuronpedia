@@ -1,8 +1,15 @@
+import { upstreamError } from '@/lib/api-error';
 import type { NeuronConnectionsResponse, TraceNode } from '@/lib/api/sparsity-types';
 import { prisma } from '@/lib/db';
+import { assertUserCanAccessModel } from '@/lib/db/userCanAccess';
 import { SPARSITY_SERVER, SPARSITY_SERVER_SECRET, USE_LOCALHOST_SPARSITY } from '@/lib/env';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
+
+// The sparsity service runs bounded in-memory circuit traces, so a healthy call
+// completes well under a second. 60s matches the house default attempt timeout
+// (DEFAULT_ATTEMPT_TIMEOUT_MS in lib/db/compute-host.ts).
+const SPARSITY_REQUEST_TIMEOUT_MS = 60_000;
 
 // Explanation type for the response
 type ExplanationInfo = {
@@ -256,7 +263,8 @@ function extractResidChannels(
  *       "responses": {
  *         "200": { "description": "Connected neurons with explanations" },
  *         "400": { "description": "Missing required parameters" },
- *         "500": { "description": "Error fetching from sparsity server" }
+ *         "404": { "description": "The model is private and the caller lacks access" },
+ *         "502": { "description": "Sparsity server unreachable or timed out" }
  *       }
  *     }
  *   }
@@ -281,89 +289,93 @@ export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
     return NextResponse.json({ error: 'layer and index must be valid integers' }, { status: 400 });
   }
 
+  // Explanations (and trace data) for PRIVATE models must not reach callers
+  // without access. assertUserCanAccessModel throws a 404 otherwise; admins,
+  // creators, and allowed users keep access, and anonymous callers still get
+  // PUBLIC models.
+  await assertUserCanAccessModel(modelId, request.user);
+
+  // Build the sparsity server URL
+  const sparsityUrl = USE_LOCALHOST_SPARSITY ? 'http://localhost:5005' : SPARSITY_SERVER;
+
+  // Fetch connected neurons from sparsity server
+  const headers: HeadersInit = {};
+  if (SPARSITY_SERVER_SECRET) {
+    headers['X-SECRET-KEY'] = SPARSITY_SERVER_SECRET;
+  }
+
+  let sparsityResponse: Response;
   try {
-    // Build the sparsity server URL
-    const sparsityUrl = USE_LOCALHOST_SPARSITY ? 'http://localhost:5005' : SPARSITY_SERVER;
-
-    // Fetch connected neurons from sparsity server
-    const headers: HeadersInit = {};
-    if (SPARSITY_SERVER_SECRET) {
-      headers['X-SECRET-KEY'] = SPARSITY_SERVER_SECRET;
-    }
-
-    const sparsityResponse = await fetch(
+    sparsityResponse = await fetch(
       `${sparsityUrl}/neuron/${layer}/${index}?trace_depth=${traceDepth}&trace_k=${traceK}`,
-      { headers },
+      { headers, signal: AbortSignal.timeout(SPARSITY_REQUEST_TIMEOUT_MS) },
     );
-
-    if (!sparsityResponse.ok) {
-      const errorText = await sparsityResponse.text();
-      return NextResponse.json(
-        { error: `Sparsity server error: ${sparsityResponse.status} - ${errorText}` },
-        { status: sparsityResponse.status },
-      );
-    }
-
-    const sparsityData: NeuronConnectionsResponse = await sparsityResponse.json();
-
-    // Extract all neurons from trace data
-    const allNeurons = extractAllNeurons(sparsityData.trace_forward, sparsityData.trace_backward);
-    allNeurons.push({ layer, neuron: index });
-
-    // Extract all resid channels with their layers
-    const allResidChannels = extractResidChannels(
-      sparsityData.layer,
-      sparsityData.trace_forward,
-      sparsityData.trace_backward,
-    );
-
-    // Build list of all features (neurons and resid channels) to fetch explanations for
-    const neuronFeatures = allNeurons.map((n) => ({
-      layer: `${n.layer}-mlp`,
-      index: n.neuron.toString(),
-    }));
-
-    const residFeatures = allResidChannels.map((rc) => ({
-      layer: `${rc.layer}-resid`,
-      index: rc.channel.toString(),
-    }));
-
-    // Combine all features and fetch explanations in a single query
-    const allFeatures = [...neuronFeatures, ...residFeatures];
-
-    const explanationsMap = await getBulkTopExplanations(modelId, allFeatures);
-
-    // Map results back to neuron explanations
-    const neuronExplanations: NeuronExplanation[] = neuronFeatures.map((f) => ({
-      modelId,
-      layer: f.layer,
-      index: f.index,
-      explanations: explanationsMap.get(`${f.layer}:${f.index}`) || [],
-    }));
-
-    // Map results back to resid channel explanations
-    const residChannelExplanations: ResidChannelExplanation[] = residFeatures.map((f) => ({
-      modelId,
-      layer: f.layer,
-      index: f.index,
-      explanations: explanationsMap.get(`${f.layer}:${f.index}`) || [],
-    }));
-
-    const response: ConnectedNeuronsResponse = {
-      layer: sparsityData.layer,
-      neuron: sparsityData.neuron,
-      trace_forward: sparsityData.trace_forward,
-      trace_backward: sparsityData.trace_backward,
-      neuronExplanations,
-      residChannelExplanations,
-    };
-
-    return NextResponse.json(response);
   } catch (error) {
-    console.error('Error fetching connected neurons:', error);
+    // Transport failure or timeout: the sparsity service is unreachable.
+    throw upstreamError('sparsity', error);
+  }
+
+  if (!sparsityResponse.ok) {
+    const errorText = await sparsityResponse.text();
     return NextResponse.json(
-      { error: `Failed to fetch connected neurons: ${error instanceof Error ? error.message : 'Unknown error'}` },
-      { status: 500 },
+      { error: `Sparsity server error: ${sparsityResponse.status} - ${errorText}` },
+      { status: sparsityResponse.status },
     );
   }
+
+  const sparsityData: NeuronConnectionsResponse = await sparsityResponse.json();
+
+  // Extract all neurons from trace data
+  const allNeurons = extractAllNeurons(sparsityData.trace_forward, sparsityData.trace_backward);
+  allNeurons.push({ layer, neuron: index });
+
+  // Extract all resid channels with their layers
+  const allResidChannels = extractResidChannels(
+    sparsityData.layer,
+    sparsityData.trace_forward,
+    sparsityData.trace_backward,
+  );
+
+  // Build list of all features (neurons and resid channels) to fetch explanations for
+  const neuronFeatures = allNeurons.map((n) => ({
+    layer: `${n.layer}-mlp`,
+    index: n.neuron.toString(),
+  }));
+
+  const residFeatures = allResidChannels.map((rc) => ({
+    layer: `${rc.layer}-resid`,
+    index: rc.channel.toString(),
+  }));
+
+  // Combine all features and fetch explanations in a single query
+  const allFeatures = [...neuronFeatures, ...residFeatures];
+
+  const explanationsMap = await getBulkTopExplanations(modelId, allFeatures);
+
+  // Map results back to neuron explanations
+  const neuronExplanations: NeuronExplanation[] = neuronFeatures.map((f) => ({
+    modelId,
+    layer: f.layer,
+    index: f.index,
+    explanations: explanationsMap.get(`${f.layer}:${f.index}`) || [],
+  }));
+
+  // Map results back to resid channel explanations
+  const residChannelExplanations: ResidChannelExplanation[] = residFeatures.map((f) => ({
+    modelId,
+    layer: f.layer,
+    index: f.index,
+    explanations: explanationsMap.get(`${f.layer}:${f.index}`) || [],
+  }));
+
+  const response: ConnectedNeuronsResponse = {
+    layer: sparsityData.layer,
+    neuron: sparsityData.neuron,
+    trace_forward: sparsityData.trace_forward,
+    trace_backward: sparsityData.trace_backward,
+    neuronExplanations,
+    residChannelExplanations,
+  };
+
+  return NextResponse.json(response);
 });
