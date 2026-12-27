@@ -170,7 +170,7 @@ export default async function middleware(request: NextRequest) {
     if (pathname.startsWith('/api')) {
       res.headers.append('Access-Control-Allow-Origin', '*');
       res.headers.append('Access-Control-Allow-Methods', 'GET, POST');
-      res.headers.append('Access-Control-Allow-Headers', 'Content-Type');
+      res.headers.append('Access-Control-Allow-Headers', `Content-Type, ${API_KEY_HEADER_NAME}`);
     }
     return res;
   }
@@ -229,7 +229,7 @@ export default async function middleware(request: NextRequest) {
   if (pathname.startsWith('/api')) {
     res.headers.append('Access-Control-Allow-Origin', '*');
     res.headers.append('Access-Control-Allow-Methods', 'GET, POST');
-    res.headers.append('Access-Control-Allow-Headers', 'Content-Type');
+    res.headers.append('Access-Control-Allow-Headers', `Content-Type, ${API_KEY_HEADER_NAME}`);
     if (limitRemaining) {
       res.headers.set('x-limit-remaining', limitRemaining);
     }
