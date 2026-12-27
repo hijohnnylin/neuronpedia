@@ -8,11 +8,19 @@ import { NEXT_PUBLIC_URL } from '../env';
 
 export const ERROR_NOT_FOUND_MESSAGE = `The model, source, or feature you specified is not available. Check available public models/sources (including which ones have inference enabled) at ${NEXT_PUBLIC_URL}/available-resources`;
 
-// for the most part, allowUnlistedFor is EVERYONE (since they can all technically access it), except global
+// Unlisted models and source sets are link-accessible by product design: hidden from
+// directories, openable by anyone holding the URL. Read paths therefore usually mean
+// EVERYONE; CREATOR_AND_ALLOWED_USERS is the strict mode (creator only). The clause's
+// default is strict — callers that mean link-accessible pass EVERYONE explicitly.
 export enum AllowUnlistedFor {
   EVERYONE,
   CREATOR_AND_ALLOWED_USERS,
 }
+
+// Maps the allowUnlisted flag to the clause mode: true = unlisted content is
+// link-accessible (anyone with the URL), false = strict (creator only).
+const allowUnlistedMode = (allowUnlisted: boolean): AllowUnlistedFor =>
+  allowUnlisted ? AllowUnlistedFor.EVERYONE : AllowUnlistedFor.CREATOR_AND_ALLOWED_USERS;
 
 export function userCanAccessClause(
   user?: AuthenticatedUser | null,
@@ -39,8 +47,7 @@ export function userCanAccessClause(
             ]
           : []),
       // if it's UNLISTED or PRIVATE
-      // creator of model can access
-      // allowedUsers can access
+      // creator of model can access (an allowedUsers column does not exist yet)
       ...(user ? [{ creatorId: user.id }] : []),
     ],
   };
@@ -82,8 +89,8 @@ export const userCanAccessRelease = async (releaseName: string, user: Authentica
 export const userCanAccessModel = async (
   modelId: string,
   user: AuthenticatedUser | null = null,
-  // TODO implement
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // true: unlisted content is link-accessible (anyone with the URL can open it).
+  // false: strict — unlisted content is readable only by its creator.
   allowUnlisted = false,
 ) => {
   // user is admin
@@ -104,7 +111,7 @@ export const userCanAccessModel = async (
   const model = await prisma.model.findUnique({
     where: {
       id: modelId,
-      ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE),
+      ...userCanAccessClause(user, allowUnlistedMode(allowUnlisted)),
     },
   });
   if (!model) {
@@ -113,7 +120,12 @@ export const userCanAccessModel = async (
   return true;
 };
 
-const queryUserCanAccessModelAndSourceSet = async (modelId: string, sourceSetName: string, userId: string | null) => {
+const queryUserCanAccessModelAndSourceSet = async (
+  modelId: string,
+  sourceSetName: string,
+  userId: string | null,
+  allowUnlisted: boolean,
+) => {
   // The access checks read only the user id.
   const user: AuthenticatedUser | null = userId ? { id: userId, name: '' } : null;
   // user is admin
@@ -134,7 +146,7 @@ const queryUserCanAccessModelAndSourceSet = async (modelId: string, sourceSetNam
   const model = await prisma.model.findUnique({
     where: {
       id: modelId,
-      ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE),
+      ...userCanAccessClause(user, allowUnlistedMode(allowUnlisted)),
     },
     select: { id: true },
   });
@@ -149,7 +161,7 @@ const queryUserCanAccessModelAndSourceSet = async (modelId: string, sourceSetNam
         modelId,
         name: sourceSetName,
       },
-      ...userCanAccessClause(user, AllowUnlistedFor.EVERYONE),
+      ...userCanAccessClause(user, allowUnlistedMode(allowUnlisted)),
     },
     select: { modelId: true },
   });
@@ -166,10 +178,10 @@ export const userCanAccessModelAndSourceSet = async (
   modelId: string,
   sourceSetName: string,
   user: AuthenticatedUser | null = null,
-  // TODO implement
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // true: unlisted content is link-accessible (anyone with the URL can open it).
+  // false: strict — unlisted content is readable only by its creator.
   allowUnlisted = false,
-) => userCanAccessModelAndSourceSetCached(modelId, sourceSetName, user?.id ?? null);
+) => userCanAccessModelAndSourceSetCached(modelId, sourceSetName, user?.id ?? null, allowUnlisted);
 
 export const assertUserCanAccessRelease = async (releaseName: string, user: AuthenticatedUser | null = null) => {
   const permitted = await userCanAccessRelease(releaseName, user);
