@@ -1,4 +1,6 @@
+import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
+import { assertUserCanAccessModel } from '@/lib/db/userCanAccess';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
 
@@ -16,6 +18,8 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     if (!Number.isInteger(layerInt) || !Number.isInteger(headIndexInt)) {
       return NextResponse.json({ error: 'Invalid layer or headIndex' }, { status: 400 });
     }
+
+    await assertUserCanAccessModel(modelId, request.user);
 
     const detail = await prisma.modelHeadMetrics.findFirst({
       where: {
@@ -45,6 +49,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
     return NextResponse.json(detail);
   } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
     console.error('Error fetching head metrics detail:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

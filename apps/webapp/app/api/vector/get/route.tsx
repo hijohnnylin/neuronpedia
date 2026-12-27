@@ -1,4 +1,5 @@
 import { getVectorFromDb } from '@/lib/db/neuron';
+import { assertUserCanAccessModelAndSource } from '@/lib/db/userCanAccess';
 import { getVectorFromInstance } from '@/lib/utils/inference';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
@@ -72,6 +73,7 @@ const getVectorSchema = object({
 
 export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   const body = await getVectorSchema.validate(await request.json());
+  await assertUserCanAccessModelAndSource(body.modelId, body.source, request.user);
   const vector = await getVectorFromDb(body.modelId, body.source, body.index);
 
   if (!vector || !vector?.vector || vector?.vector?.length === 0) {

@@ -1,3 +1,4 @@
+import { assertUserCanAccessModelAndSource } from '@/lib/db/userCanAccess';
 import { getCosSimForFeature } from '@/lib/utils/inference';
 import { NeuronIdentifier } from '@/lib/utils/neuron-identifier';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
@@ -17,6 +18,10 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
   try {
     const validatedFeatureWithVector = await featureWithVectorSchema.validate(body);
+
+    const { modelId, source, targetModelId, targetSourceId } = validatedFeatureWithVector;
+    await assertUserCanAccessModelAndSource(modelId, source, request.user);
+    await assertUserCanAccessModelAndSource(targetModelId, targetSourceId, request.user);
 
     const cosSimIndices = await getCosSimForFeature(
       new NeuronIdentifier(

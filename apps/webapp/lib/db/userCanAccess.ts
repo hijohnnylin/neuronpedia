@@ -171,6 +171,31 @@ export const userCanAccessModelAndSourceSet = async (
   allowUnlisted = false,
 ) => userCanAccessModelAndSourceSetCached(modelId, sourceSetName, user?.id ?? null);
 
+// Which of these model + source set pairs the user can access. Takes at most two queries however many
+// pairs are passed. Same rules as userCanAccessModelAndSourceSet: unlisted ones open for everyone.
+export const filterAccessibleSourceSets = async (
+  pairs: { modelId: string; name: string }[],
+  user: AuthenticatedUser | null = null,
+) => {
+  if (pairs.length === 0) {
+    return [];
+  }
+  if (user) {
+    const userDb = await prisma.user.findUnique({ where: { id: user.id }, select: { admin: true } });
+    if (userDb?.admin) {
+      return pairs;
+    }
+  }
+  const accessClause = userCanAccessClause(user, AllowUnlistedFor.EVERYONE);
+  return prisma.sourceSet.findMany({
+    where: {
+      AND: [{ OR: pairs.map(({ modelId, name }) => ({ modelId, name })) }, accessClause],
+      model: accessClause,
+    },
+    select: { modelId: true, name: true },
+  });
+};
+
 export const assertUserCanAccessRelease = async (releaseName: string, user: AuthenticatedUser | null = null) => {
   const permitted = await userCanAccessRelease(releaseName, user);
   if (!permitted) {

@@ -12,49 +12,29 @@ import {
   assertUserCanAccessModelAndSource,
   assertUserCanAccessModelAndSourceSet,
   assertUserCanWriteModelAndSource,
+  filterAccessibleSourceSets,
   userCanAccessModelAndSourceSet,
 } from './userCanAccess';
 
 const NEURONS_TO_LOAD_PER_REQUEST = 25;
 
-// more efficent checking
+// Drops the features whose model or source set the user cannot access. A graph asks for thousands of
+// features across many layers, so this checks each source set once, all in one query.
 export const filterToUserCanAccessNeurons = async (
   features: NeuronIdentifier[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   user: AuthenticatedUser | null = null,
-) =>
-  // const alreadyCheckedAndAllowed: { modelId: string; sourceSet: string }[] = [];
-  // // filter features to unique modelId/sourceSet
-  // const uniqueFeatures = features.filter(
-  //   (feature, index, self) =>
-  //     index === self.findIndex((t) => t.modelId === feature.modelId && t.layer === feature.layer),
-  // );
-  // console.log('length of unique features', uniqueFeatures.length);
-  // check each of these feature in parallel with await Promise.all userCanAccessModelAndSourceSet
-  // const startTime = Date.now();
-  // await Promise.all(
-  //   uniqueFeatures.map(async (feature) => {
-  //     const sourceSetName = isNeuronLayerSource(feature.layer)
-  //       ? NEURONS_SOURCESET
-  //       : getSourceSetNameFromSource(feature.layer);
-  //     const canAccess = await userCanAccessModelAndSourceSet(feature.modelId, sourceSetName, user, true);
-  //     if (canAccess) {
-  //       alreadyCheckedAndAllowed.push({ modelId: feature.modelId, sourceSet: sourceSetName });
-  //     }
-  //   }),
-  // );
-  // const endTime = Date.now();
-  // console.log(`Time taken to check access for ${uniqueFeatures.length} unique features: ${endTime - startTime}ms`);
-  // now filter features to only the ones that are allowed
-  // const allowedFeatures = features.filter((feature) => {
-  //   // check if each feature has layer and index that are in a pair in alreadyCheckedAndAllowed
-  //   const sourceSetName = isNeuronLayerSource(feature.layer)
-  //     ? NEURONS_SOURCESET
-  //     : getSourceSetNameFromSource(feature.layer);
-  //   return alreadyCheckedAndAllowed.some((n) => n.modelId === feature.modelId && n.sourceSet === sourceSetName);
-  // });
-  // return allowedFeatures;
-  features;
+) => {
+  const keyOf = (modelId: string, sourceSetName: string) => JSON.stringify([modelId, sourceSetName]);
+  const pairs = new Map(
+    features.map((feature) => {
+      const name = getSourceSetNameFromSource(feature.layer);
+      return [keyOf(feature.modelId, name), { modelId: feature.modelId, name }];
+    }),
+  );
+  const accessible = await filterAccessibleSourceSets([...pairs.values()], user);
+  const allowed = new Set(accessible.map(({ modelId, name }) => keyOf(modelId, name)));
+  return features.filter((feature) => allowed.has(keyOf(feature.modelId, getSourceSetNameFromSource(feature.layer))));
+};
 
 export const upsertVector = async (
   modelId: string,

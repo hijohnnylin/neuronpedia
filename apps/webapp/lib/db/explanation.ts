@@ -173,10 +173,11 @@ export const searchExplanationsModelVec = async (
   offset: number,
   user: AuthenticatedUser | null = null,
 ) => {
-  // get all sourceSets that user can access
+  // This model's sources that the user can access. Source ids repeat across models, so another
+  // model's sources must not count here.
   const accessibleModels = await getGlobalModels(user);
   const sourceIds: string[] = [];
-  for (const model of accessibleModels) {
+  for (const model of accessibleModels.filter((m) => m.id === modelName)) {
     for (const sourceSet of model.sourceSets) {
       for (const source of sourceSet.sources) {
         sourceIds.push(source.id);

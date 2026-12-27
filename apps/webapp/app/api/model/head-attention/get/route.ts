@@ -1,3 +1,5 @@
+import { ApiError } from '@/lib/api-error';
+import { assertUserCanAccessModel } from '@/lib/db/userCanAccess';
 import { getAttentionForHead } from '@/lib/utils/inference';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
@@ -31,6 +33,8 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       return NextResponse.json({ error: 'Please enter some text.' }, { status: 400 });
     }
 
+    await assertUserCanAccessModel(modelId, request.user);
+
     const result = await getAttentionForHead(modelId, layerInt, headIndexInt, text);
 
     return NextResponse.json({
@@ -46,6 +50,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
       maxActivation: result.maxActivation,
     });
   } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
     console.error('Error running custom head attention:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json({ error: message }, { status: 500 });

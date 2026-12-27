@@ -1,4 +1,6 @@
+import { ApiError } from '@/lib/api-error';
 import { prisma } from '@/lib/db';
+import { assertUserCanAccessModel } from '@/lib/db/userCanAccess';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
 
@@ -12,6 +14,8 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     if (!modelId) {
       return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 });
     }
+
+    await assertUserCanAccessModel(modelId, request.user);
 
     const metrics = await prisma.modelHeadMetrics.findMany({
       where: {
@@ -32,6 +36,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
 
     return NextResponse.json(metrics);
   } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
     console.error('Error fetching head metrics list:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
