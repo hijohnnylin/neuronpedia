@@ -72,9 +72,8 @@ const NORMAL_RATE_LIMITS: RateLimitEntry[] = [
   // Cheap read-only metadata endpoint; generous default so docs/SDK calls
   // never get rate-limited mid-flight.
   { endpoint: '/api/nla/sources', limit: 1200 },
-  // Connected-neurons runs a bounded circuit trace on the sparsity server.
-  // `exact: true` keeps the bucket independent of sibling /api/sparsity/* routes.
-  { endpoint: '/api/sparsity/connected-neurons', limit: 120, exact: true },
+  // The connected neurons pane makes one request per neuron viewed, so leave room for browsing.
+  { endpoint: '/api/sparsity/connected-neurons', limit: 600, exact: true },
 ];
 
 const HIGHER_RATE_LIMITS: RateLimitEntry[] = [
@@ -104,7 +103,7 @@ const HIGHER_RATE_LIMITS: RateLimitEntry[] = [
   { endpoint: '/api/nla/explain', limit: 120, exact: true },
   { endpoint: '/api/nla/share', limit: 100, exact: true }, // higher
   { endpoint: '/api/nla/sources', limit: 1200 },
-  { endpoint: '/api/sparsity/connected-neurons', limit: 480, exact: true }, // higher
+  { endpoint: '/api/sparsity/connected-neurons', limit: 2400, exact: true }, // higher
 ];
 
 function pathMatchesEndpoint(pathname: string, endpoint: string, exact: boolean | undefined) {

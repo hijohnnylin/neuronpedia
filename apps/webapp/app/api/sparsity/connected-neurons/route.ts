@@ -1,15 +1,28 @@
-import { upstreamError } from '@/lib/api-error';
+import { badRequest, upstreamError } from '@/lib/api-error';
 import type { NeuronConnectionsResponse, TraceNode } from '@/lib/api/sparsity-types';
 import { prisma } from '@/lib/db';
+import { filterToUserCanAccessNeurons } from '@/lib/db/neuron';
 import { assertUserCanAccessModel } from '@/lib/db/userCanAccess';
 import { SPARSITY_SERVER, SPARSITY_SERVER_SECRET, USE_LOCALHOST_SPARSITY } from '@/lib/env';
+import { NeuronIdentifier } from '@/lib/utils/neuron-identifier';
 import { RequestOptionalUser, withOptionalUser } from '@/lib/with-user';
 import { NextResponse } from 'next/server';
 
-// The sparsity service runs bounded in-memory circuit traces, so a healthy call
-// completes well under a second. 60s matches the house default attempt timeout
-// (DEFAULT_ATTEMPT_TIMEOUT_MS in lib/db/compute-host.ts).
+// 60s matches the house default attempt timeout (DEFAULT_ATTEMPT_TIMEOUT_MS in lib/db/compute-host.ts).
+// It only stops us waiting: the sparsity service finishes a trace it has started.
 const SPARSITY_REQUEST_TIMEOUT_MS = 60_000;
+
+// The work of a trace grows by a factor of about (layers * traceK^2) with each step of depth.
+const MAX_TRACE_DEPTH = 2;
+const MAX_TRACE_K = 10;
+
+function parseTraceParam(name: string, value: string | null, defaultValue: number, max: number) {
+  const parsed = value ? Number(value) : defaultValue;
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > max) {
+    throw badRequest(`${name} must be an integer from 1 to ${max}`);
+  }
+  return parsed;
+}
 
 // Explanation type for the response
 type ExplanationInfo = {
@@ -248,21 +261,21 @@ function extractResidChannels(
  *         {
  *           "name": "traceDepth",
  *           "in": "query",
- *           "description": "Depth of circuit trace (default: 1)",
+ *           "description": "Depth of circuit trace (default: 1, maximum: 2)",
  *           "required": false,
- *           "schema": { "type": "integer", "default": 1 }
+ *           "schema": { "type": "integer", "default": 1, "minimum": 1, "maximum": 2 }
  *         },
  *         {
  *           "name": "traceK",
  *           "in": "query",
- *           "description": "Top K channels/neurons per step in trace (default: 5)",
+ *           "description": "Top K channels/neurons per step in trace (default: 5, maximum: 10)",
  *           "required": false,
- *           "schema": { "type": "integer", "default": 5 }
+ *           "schema": { "type": "integer", "default": 5, "minimum": 1, "maximum": 10 }
  *         }
  *       ],
  *       "responses": {
  *         "200": { "description": "Connected neurons with explanations" },
- *         "400": { "description": "Missing required parameters" },
+ *         "400": { "description": "Missing or invalid parameters" },
  *         "404": { "description": "The model is private and the caller lacks access" },
  *         "502": { "description": "Sparsity server unreachable or timed out" }
  *       }
@@ -275,8 +288,8 @@ export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
   const modelId = searchParams.get('modelId');
   const layerParam = searchParams.get('layer');
   const indexParam = searchParams.get('index');
-  const traceDepth = searchParams.get('traceDepth') || '1';
-  const traceK = searchParams.get('traceK') || '5';
+  const traceDepth = parseTraceParam('traceDepth', searchParams.get('traceDepth'), 1, MAX_TRACE_DEPTH);
+  const traceK = parseTraceParam('traceK', searchParams.get('traceK'), 5, MAX_TRACE_K);
 
   if (!modelId || !layerParam || !indexParam) {
     return NextResponse.json({ error: 'Missing required parameters: modelId, layer, index' }, { status: 400 });
@@ -350,7 +363,15 @@ export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
   // Combine all features and fetch explanations in a single query
   const allFeatures = [...neuronFeatures, ...residFeatures];
 
-  const explanationsMap = await getBulkTopExplanations(modelId, allFeatures);
+  // The model check above does not cover a source set that is private under a visible model.
+  const accessibleFeatures = await filterToUserCanAccessNeurons(
+    allFeatures.map((f) => new NeuronIdentifier(modelId, f.layer, f.index)),
+    request.user,
+  );
+  const explanationsMap = await getBulkTopExplanations(
+    modelId,
+    accessibleFeatures.map((f) => ({ layer: f.layer, index: f.index })),
+  );
 
   // Map results back to neuron explanations
   const neuronExplanations: NeuronExplanation[] = neuronFeatures.map((f) => ({
