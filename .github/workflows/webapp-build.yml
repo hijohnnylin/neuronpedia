@@ -1,0 +1,107 @@
+# Two gates the repo had no coverage for. Both failure modes are called out in AGENTS.md as the
+# deploy hazards CI is supposed to catch:
+#
+# 1. Nothing ran `next build`. Lint, typecheck and the unit tests all pass without compiling the
+#    app, so a bad `export const dynamic`, a metadata throw, or a static-generation error ships
+#    green. This job compiles the app -- against a real database, because anything that queries
+#    during prerender would otherwise go unchecked.
+#
+# 2. Nothing checked that a schema.prisma edit ships with a migration. AGENTS.md: schema changes
+#    ship as schema + migration in the same commit, and production applies them with
+#    `prisma migrate deploy`. A schema edit without a migration drifts silently until the next
+#    deploy explodes. The build job's migrate-deploy step proves every committed migration
+#    applies to a fresh database -- the other half of the same hazard.
+#
+# Path-filtered like openapi-drift.yml: everything both jobs read lives under apps/webapp/.
+# NOTE: if you make either job a required check, drop the path filter -- a check that skips
+# reports nothing rather than success, which is the trap webapp-lint.yml documents for Vercel.
+name: Webapp - Build and Migrations
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/webapp/**"
+      - ".github/workflows/webapp-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/webapp/**"
+      - ".github/workflows/webapp-build.yml"
+  # Manual runs (e.g. `gh workflow run webapp-build.yml --ref <branch>`) let you exercise both
+  # gates on a fork before opening a PR, where fork-PR runs may wait on workflow approval.
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: webapp build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./apps/webapp
+    services:
+      postgres:
+        # pgvector image, matching the repo's local database setup, so CREATE EXTENSION vector
+        # in the migrations resolves here exactly as it does locally and in production.
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # `npm run build` = prisma generate + prisma migrate deploy + next build. The deploy runs
+      # against this throwaway database: every committed migration must apply to a fresh DB,
+      # and the build then compiles with that schema in place.
+      POSTGRES_PRISMA_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      POSTGRES_URL_NON_POOLING: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      # 24 rather than 22 for the npm it ships; see the note in webapp-lint.yml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/webapp/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Build against a fresh database (migrations included)
+        run: npm run build
+
+  migration-pairing:
+    name: webapp schema-migration pairing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so origin/<base> (PR) and the before/after shas (push) exist locally.
+          fetch-depth: 0
+      - name: Schema changes must ship with a migration
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          elif [ -n "$BEFORE_SHA" ] && [ -n "$AFTER_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
+          else
+            # workflow_dispatch (and any push without a usable before/after pair, e.g. a new
+            # branch): no reliable pair, so compare the checked-out ref against the default
+            # branch. On a feature branch that is exactly the set of files the branch adds.
+            CHANGED=$(git diff --name-only "origin/main...HEAD")
+          fi
+          if echo "$CHANGED" | grep -qx "apps/webapp/prisma/schema.prisma"; then
+            if ! echo "$CHANGED" | grep -q "^apps/webapp/prisma/migrations/"; then
+              echo "::error::apps/webapp/prisma/schema.prisma changed without a migration."
+              echo "AGENTS.md: schema changes ship as schema + migration in the same commit."
+              echo "Create one with 'npm run migrate:localhost:create-only' (prisma migrate dev"
+              echo "--create-only) and commit it alongside the schema change."
+              exit 1
+            fi
+          fi
