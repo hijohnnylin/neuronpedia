@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   neuronFindUnique: vi.fn(),
   sourceFindUnique: vi.fn(),
   getActivationForFeature: vi.fn(),
+  assertUserCanAccessModelAndSourceSet: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -18,9 +19,12 @@ vi.mock('@/lib/db/user', () => ({
   getUserById: vi.fn(),
   makeAuthedUserFromSessionOrReturnNull: vi.fn(async () => null),
 }));
-vi.mock('@/lib/db/userCanAccess', () => ({ assertUserCanAccessModelAndSourceSet: vi.fn() }));
+vi.mock('@/lib/db/userCanAccess', () => ({
+  assertUserCanAccessModelAndSourceSet: mocks.assertUserCanAccessModelAndSourceSet,
+}));
 vi.mock('@/lib/utils/inference', () => ({ getActivationForFeature: mocks.getActivationForFeature }));
 
+import { notFound } from '@/lib/api-error';
 import { POST } from './route';
 
 function post(index: string) {
@@ -80,5 +84,15 @@ describe('POST /api/activation/new with a bad body', () => {
     const noIndex = await postBody({ feature: { modelId: 'qwen3-32b', source: '2' }, customText: 'hello' });
     expect(noIndex.status).toBe(400);
     expect((await noIndex.json()).error).toBe('Invalid feature.');
+  });
+});
+
+describe('POST /api/activation/new for a model or source the caller cannot access', () => {
+  it('returns 404 with the reason', async () => {
+    mocks.assertUserCanAccessModelAndSourceSet.mockRejectedValueOnce(notFound('Not available.'));
+    const res = await post('3');
+    expect(res.status).toBe(404);
+    expect((await res.json()).message).toBe('Not available.');
+    expect(mocks.getActivationForFeature).not.toHaveBeenCalled();
   });
 });
