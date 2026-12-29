@@ -24,7 +24,7 @@ def test_activation_single_with_source_and_index(client: TestClient):
         prompt=TEST_PROMPT,
         model=MODEL_ID,
         source=SAE_SELECTED_SOURCES[0],
-        index="0",
+        index="16653",
     )
 
     response = client.post(
@@ -42,8 +42,8 @@ def test_activation_single_with_source_and_index(client: TestClient):
     # Check activation values. The engine strips the BOS position from the returned
     # activations/tokens (matching the vector/hook path below), so this is the 4-token
     # ["Hello", ",", " world", "!"] sequence.
-    expected_activations = [0.04774539917707443, 0.0, 0.0, 0.0]
-    expected_max_value = 0.04774539917707443
+    expected_activations = [42.62676239013672, 8.189030647277832, 0.0, 0.0]
+    expected_max_value = 42.62676239013672
     expected_max_value_index = 0
     assert pytest.approx(response_model.activation.values, abs=ABS_TOLERANCE) == expected_activations
     assert pytest.approx(response_model.activation.max_value, abs=ABS_TOLERANCE) == expected_max_value

@@ -77,14 +77,14 @@ models:
     minLensLayers: 5
     activationText: "My cat is sleeping on the couch."
     activationMaxToken: " cat"
-    # Measured 57.75 on the ` cat` token (the rest of the prompt is 0.0 apart from ` is` at
-    # 0.922). At bf16 -- the SAE dtype the harness pins, matching what the pods serve -- the
-    # quantization step at this magnitude is ~0.25, which dwarfs the numeric drift the RUNBOOK
-    # found prod-vs-local (at most 0.021 absolute across 3532 values, in fp32). The band is
-    # +/-~6%, far wider than either, and still tight enough to catch every failure that
-    # matters: a broken encode gives 0, and a wrong feature or layer gives a different number
-    # entirely.
-    activationMaxRange: [54.0, 61.5]
+    # Measured 48.5 on the ` cat` token (the rest of the prompt is 0.0); HF gpt2 plus the SAELens
+    # weights in fp32, outside the server, give 48.55. At bf16 -- the SAE dtype the harness pins,
+    # matching what the pods serve -- the quantization step at this magnitude is ~0.25, which
+    # dwarfs the numeric drift the RUNBOOK found prod-vs-local (at most 0.021 absolute across 3532
+    # values, in fp32). The band is +/-~8%, far wider than either, and still tight enough to catch
+    # every failure that matters: a broken encode gives 0, and a wrong feature or layer gives a
+    # different number entirely.
+    activationMaxRange: [44.8, 52.3]
     # Measured on this CPU path, and it reproduces the RUNBOOK's live-backend sweep exactly.
     # Unsteered: ' the dog. I love the dog. I love the dog'. Steered at 30, 45 and 75 alike:
     # ' the cat. I love it. I love it. I'. At 150 it collapses into ' thecherfish. I love
