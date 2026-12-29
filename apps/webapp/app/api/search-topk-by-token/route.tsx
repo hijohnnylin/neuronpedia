@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { ActivationTopkByTokenBatchResponse, ActivationTopkByTokenResponse } from '@/lib/api/inference-types';
 import { getNeuronsForTopkSearcherExplanationOnly } from '@/lib/db/neuron';
 import { assertUserCanAccessModelAndSource } from '@/lib/db/userCanAccess';
@@ -189,6 +190,9 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
     console.error('error', error);
     if (error instanceof ValidationError) {
       return NextResponse.json({ message: error.message }, { status: 400 });
+    }
+    if (error instanceof ApiError) {
+      throw error;
     }
     return NextResponse.json({ message: error instanceof Error ? error.message : 'Unknown Error' }, { status: 500 });
   }

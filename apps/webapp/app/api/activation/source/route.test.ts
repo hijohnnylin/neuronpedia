@@ -1,13 +1,14 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { runInferenceActivationSource, captureException } = vi.hoisted(() => ({
+const { runInferenceActivationSource, captureException, assertUserCanAccessModelAndSourceSet } = vi.hoisted(() => ({
+  assertUserCanAccessModelAndSourceSet: vi.fn(),
   runInferenceActivationSource: vi.fn(),
   captureException: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureException }));
-vi.mock('@/lib/db/userCanAccess', () => ({ assertUserCanAccessModelAndSourceSet: vi.fn() }));
+vi.mock('@/lib/db/userCanAccess', () => ({ assertUserCanAccessModelAndSourceSet }));
 vi.mock('@/lib/utils/inference', () => ({ runInferenceActivationSource }));
 // The real wrapper resolves the user from the database. Keep only its error handling, which is
 // the part under test: whatever escapes the handler goes through `toErrorResponse`.
@@ -100,5 +101,16 @@ describe('POST /api/activation/source', () => {
     expect(response.status).toBe(500);
     expect((await response.json()).error).not.toContain('x.py');
     expect(captureException).toHaveBeenCalledOnce();
+  });
+
+  it('returns 404 with the reason for a model or source the caller cannot access', async () => {
+    assertUserCanAccessModelAndSourceSet.mockRejectedValueOnce(new ApiError(404, 'Not available.'));
+
+    const response = await post(validBody);
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).message).toBe('Not available.');
+    expect(runInferenceActivationSource).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
   });
 });

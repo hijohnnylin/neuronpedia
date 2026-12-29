@@ -140,11 +140,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   }
 
   const sourceSetName = getSourceSetNameFromSource(neuron.layer);
-  try {
-    await assertUserCanAccessModelAndSourceSet(neuron.modelId, sourceSetName, request.user);
-  } catch (error) {
-    return NextResponse.json({ message: error instanceof Error ? error.message : 'Unknown Error' }, { status: 500 });
-  }
+  await assertUserCanAccessModelAndSourceSet(neuron.modelId, sourceSetName, request.user);
   // The dashboard hides the test box when inference is off, but this route takes unauthenticated
   // calls, so the guard has to exist here too rather than only in the UI.
   const target = await prisma.neuron.findUnique({

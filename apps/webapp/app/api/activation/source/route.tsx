@@ -87,11 +87,7 @@ export const POST = withOptionalUser(async (request: RequestOptionalUser) => {
   const { modelId, source, customText, topK } = validatedBody;
 
   const sourceSetName = getSourceSetNameFromSource(source);
-  try {
-    await assertUserCanAccessModelAndSourceSet(modelId, sourceSetName, request.user);
-  } catch (error) {
-    return NextResponse.json({ message: error instanceof Error ? error.message : 'Unknown Error' }, { status: 500 });
-  }
+  await assertUserCanAccessModelAndSourceSet(modelId, sourceSetName, request.user);
   // Errors from inference throw, and `withOptionalUser` answers them as a 4xx/5xx with a message.
   const activation = await runInferenceActivationSource(
     modelId,
