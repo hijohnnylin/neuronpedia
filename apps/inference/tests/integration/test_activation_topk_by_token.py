@@ -37,24 +37,24 @@ def test_activation_topk_by_token_basic(client: TestClient):
     expected_tokens = ["Hello", ",", " world", "!"]
     expected_features_by_token = {
         "Hello": [
-            (16653, 46.481327056884766),
-            (13715, 43.21952438354492),
-            (20750, 22.139848709106445),
+            (16653, 42.62676239013672),
+            (13715, 37.60386657714844),
+            (20750, 16.366592407226562),
         ],
         ",": [
-            (2494, 33.579681396484375),
-            (1457, 19.781414031982422),
-            (15348, 14.109557151794434),
+            (2494, 30.67664909362793),
+            (1457, 15.97494888305664),
+            (15348, 10.562987327575684),
         ],
         " world": [
-            (22763, 26.626646041870117),
-            (17362, 22.529861450195312),
-            (2494, 15.487942695617676),
+            (22763, 23.09600257873535),
+            (17362, 19.591167449951172),
+            (2494, 13.326934814453125),
         ],
         "!": [
-            (13413, 25.002201080322266),
-            (21841, 17.194128036499023),
-            (2494, 15.784616470336914),
+            (13413, 20.57109832763672),
+            (2494, 12.832125663757324),
+            (21841, 12.761429786682129),
         ],
     }
 
@@ -86,7 +86,9 @@ def test_activation_topk_by_token_basic(client: TestClient):
         # Check each feature matches expected values
         for j, (expected_idx, expected_val) in enumerate(expected_features):
             actual_feature = result.top_features[j]
-            assert actual_feature.feature_index == expected_idx, (
+            # Features whose expected values are within the tolerance of each other may swap ranks.
+            tied = [idx for idx, val in expected_features if abs(val - expected_val) <= ABS_TOLERANCE]
+            assert actual_feature.feature_index in tied, (
                 f"Token '{token}' feature {j}: expected index {expected_idx}, got {actual_feature.feature_index}"
             )
             assert pytest.approx(actual_feature.activation_value, abs=ABS_TOLERANCE) == expected_val, (
@@ -111,29 +113,29 @@ def test_activation_topk_by_token_with_bos(client: TestClient):
     expected_tokens = [BOS_TOKEN_STR, "Hello", ",", " world", "!"]
     expected_features_by_token = {
         BOS_TOKEN_STR: [
-            (9663, 941.3162841796875),
-            (14519, 631.7471923828125),
-            (8598, 608.943603515625),
+            (8598, 581.174072265625),
+            (12003, 476.55865478515625),
+            (11433, 416.2978210449219),
         ],
         "Hello": [
-            (16653, 46.481327056884766),
-            (13715, 43.21952438354492),
-            (20750, 22.139848709106445),
+            (16653, 42.62676239013672),
+            (13715, 37.60386657714844),
+            (20750, 16.366592407226562),
         ],
         ",": [
-            (2494, 33.579681396484375),
-            (1457, 19.781414031982422),
-            (15348, 14.109557151794434),
+            (2494, 30.67664909362793),
+            (1457, 15.97494888305664),
+            (15348, 10.562987327575684),
         ],
         " world": [
-            (22763, 26.626646041870117),
-            (17362, 22.529861450195312),
-            (2494, 15.487942695617676),
+            (22763, 23.09600257873535),
+            (17362, 19.591167449951172),
+            (2494, 13.326934814453125),
         ],
         "!": [
-            (13413, 25.002201080322266),
-            (21841, 17.194128036499023),
-            (2494, 15.784616470336914),
+            (13413, 20.57109832763672),
+            (2494, 12.832125663757324),
+            (21841, 12.761429786682129),
         ],
     }
 
@@ -168,7 +170,9 @@ def test_activation_topk_by_token_with_bos(client: TestClient):
         # Check each feature matches expected values
         for j, (expected_idx, expected_val) in enumerate(expected_features):
             actual_feature = result.top_features[j]
-            assert actual_feature.feature_index == expected_idx, (
+            # Features whose expected values are within the tolerance of each other may swap ranks.
+            tied = [idx for idx, val in expected_features if abs(val - expected_val) <= ABS_TOLERANCE]
+            assert actual_feature.feature_index in tied, (
                 f"Token '{token}' feature {j}: expected index {expected_idx}, got {actual_feature.feature_index}"
             )
             assert pytest.approx(actual_feature.activation_value, abs=ABS_TOLERANCE) == expected_val, (

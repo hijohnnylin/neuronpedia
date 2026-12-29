@@ -1,0 +1,122 @@
+[
+ {
+  "model": "gpt2-small",
+  "source": "12-res-jb",
+  "index": "14988",
+  "prompt": " China’s soaring economic might, the Middle Kingdom is now the source of much debate in the race for the presidency, and it’s getting nasty.\n\nJust look at the recent online video smearing former U.S. ambassador to China Jon Huntsman as a “Manchurian candidate” and questioning whether the billionaire Mormon Republican, who adopted a daughter from China, “shares our values.”\n\nThe video, which appears to have been the work of a Ron Paul supporter, juxtaposes stereotypical Chinese music and clips of Huntsman speaking Mandarin with ominous questions like “Weak",
+  "n_tokens": 127,
+  "position": 35,
+  "value": 136.719,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "12-res-jb",
+  "index": "21532",
+  "prompt": "utter in the process.\n\nSanders, who doesn’t have to prove he’s down to earth, should be showing us his policy range and depth. Instead, he just keeps giving the same speech. But it’s a wowser, and it’s about change.\n\nClinton’s not great on full-throated oratory, and she’s about improvement. The very things that have turned her from a political celebrity into a serious presidential candidate are the ones that give her problems in a high-pitched, melodramatic race for the nation’",
+  "n_tokens": 127,
+  "position": 88,
+  "value": 93.797,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "8-res_fs768-jb",
+  "index": "518",
+  "prompt": "\n\nSo for example, if you make childcare free for all, yes this may partially subsidise the childcare needs of the affluent middle classes, but the impact on them (a bit more disposable income) is limited.\n\nUniversalism means that you decide that something should exist, that it is a core part of your society and that you should therefore ensure it is provided to all.\n\nThe same policy applied to a family with only one adult working in a low income job may well be to allow the second adult to take a job, which could conceivably double the household income.\n\nThe positive impact on the poorer",
+  "n_tokens": 127,
+  "position": 123,
+  "value": 51.174,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "8-res_fs768-jb",
+  "index": "623",
+  "prompt": "Sen. Russ Feingold is reintroducing legislation calling for the abolishment of the practice. | John Shinkle/POLITICO Feingold pushes end to death penalty\n\nSen. Russ Feingold, carrying the liberal mantle as he so often does, is reintroducing legislation calling for the abolishment of the death penalty.\n\nFeingold’s Federal Death Penalty Abolition Act of 2009 would put an immediate halt to federal executions and forbid the use of the death penalty as a sentence for violations of federal law. The bill follows New Mexico Gov. Bill Richardson’s move this week to abolish the",
+  "n_tokens": 127,
+  "position": 61,
+  "value": 43.931,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "8-res_fs24576-jb",
+  "index": "21871",
+  "prompt": " that \"maybe smaller events are OK\" and still might achieve their goals. \"That makes it exponentially harder for our intelligence services to stop an event like that from happening,\" he said.\n\nHouse intelligence committee chairman Mike Rogers said terrorists now thought 'maybe smaller events are OK'. Photograph: J Scott Applewhite/AP\n\nAlthough neither lawmaker offered specifics about what led them to their conclusions, Feinstein spoke generally of \"a real displaced aggression in this very fundamentalist jihadist Islamic community, and that is that the West is responsible for everything that goes wrong and that the only thing that's going to solve this is Islamic sharia law and the",
+  "n_tokens": 127,
+  "position": 44,
+  "value": 44.828,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "8-res_fs24576-jb",
+  "index": "14936",
+  "prompt": "\nCorwin's husband, Lance Cpl. Jonathan Corwin, reported her missing on June 29, 24 hours after he says he last saw her leave the couple's house, get in her car and drive in the direction of Joshua Tree National Park. She was heading to the desert preserve, said her husband, to scout locations for picture-taking during an upcoming visit from her mom. According to police, Corwin's disappearance is \"not voluntary.\"\n\nOn Facebook, the Locate Erin page has amassed more than 17,000 followers since her disappearance with concern and support for her family coming from as far away as Thailand and",
+  "n_tokens": 127,
+  "position": 16,
+  "value": 41.826,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "0-att-kk",
+  "index": "1933",
+  "prompt": "detail_106300::re_skip_past_null<char>(char const*)\n\nSUMMARY: AddressSanitizer?: heap-buffer-overflow boost/regex/v4/perl_matcher.hpp:221:29 in gnu_cxx::normal_iterator<char const*, std::string> boost::re_detail_106300::re_is_set_member<gnu_cxx::normal_iterator<char const*, std::string>, char, boost::regex_traits<char, boost::cpp_regex",
+  "n_tokens": 127,
+  "position": 69,
+  "value": 2.81,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "0-att-kk",
+  "index": "15240",
+  "prompt": " UK, sadly, was under represented, with only one UK pilot present—Matthew Evans—despite Chi Lau, James Bowles, Brett Collis, Gary \"Justice FPV\" Kent, and current Drone Prix champion Luke Bannister all being eligible. However, there was no shortage of big names on board to entertain the crowds, including Shaun \"Nytfury\" Taylor, Minchan Kim, Brian \"BrainDrain\" Morris, and Mac Poschwald.\n\nCompetition began with the Aloha Cup—a paid entry competition which served as the final qualifier event for the Drone Worlds. This was followed by se",
+  "n_tokens": 127,
+  "position": 102,
+  "value": 2.212,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "6-att-kk",
+  "index": "14960",
+  "prompt": "-2 - - 153 22 1 Tampa Bay Buccaneers 1-2 - - 150 23 5 Carolina Panthers 1-2 - - 128 24 5 Kansas City Chiefs 1-2 - - 104 25 3 Tennessee Titans 1-2 - - 94 26 4 New Orleans Saints 0-3 - - 90 27 4 Oakland Raiders 0-3 - - 88 28 4 St. Louis Rams 1-2 - - 74 29 3 Miami Dolphins 1-2 - - 62 30 2 Jacksonville Jaguars 1-2 - 1 58 31 6 Indianapolis Colts 1-2 - - 55 32 1 Cleveland Browns 0-3 - 12 14\n\nVoters in the NFL",
+  "n_tokens": 127,
+  "position": 98,
+  "value": 4.128,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "6-att-kk",
+  "index": "9095",
+  "prompt": "”\n\nBut district spokeswoman Maria Lopez takes issue with that account.\n\n“We don’t see a rat infestation in our school,” she said, adding the district took swift action to address the problem. “The district sanitized the room twice. It did it Monday night and again, and by that, sanitized the floors, the carpeting, the furniture, took care of door knobs and the desks were cleaned, and hopefully, that will take care of the problem.”\n\nWhile Luther admits she’s skeptical whether the thorough cleaning was done, she believes",
+  "n_tokens": 127,
+  "position": 45,
+  "value": 3.072,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "11-att-kk",
+  "index": "22523",
+  "prompt": " — with Trump at one point insinuating that Cruz’s father may have been involved in the assassination of John F. Kennedy.\n\nCruz spokeswoman Catherine Frazier said “there was no discussion of any endorsement.” She added that the two also spoke about future judicial appointments — an issue of intense interest for Cruz, a former Texas solicitor general.\n\nThe meeting was also attended by Jeff Roe, Cruz’s former campaign manager, and Republican National Committee Chairman Reince Priebus, according to two sources.\n\nThe meeting was held at the National Republican Senatorial Committee building on Capitol Hill. Earlier in the day",
+  "n_tokens": 127,
+  "position": 82,
+  "value": 6.693,
+  "rel": 0.01
+ },
+ {
+  "model": "gpt2-small",
+  "source": "11-att-kk",
+  "index": "15241",
+  "prompt": " building the UK network since 2005, which means that for Australia to commence rolling out Fibre-to-the-Node (FTTN/VDSL2/vectoring) now the result would put Australia ten years behind the UK and probably further behind countries that have commenced or completed Fibre-to-the-Premises (FTTP) rollouts.\n\nInformation blackout\n\nOne aspect of BT’s broadband rollout that NBN appears to be mimicking is the use of commercial in confidence and non-disclosure agreements to prevent public knowledge of what NBN is doing. Information surrounding the network is becoming increasingly difficult to",
+  "n_tokens": 127,
+  "position": 109,
+  "value": 4.509,
+  "rel": 0.01
+ }
+]

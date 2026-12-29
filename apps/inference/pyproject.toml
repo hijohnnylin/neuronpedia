@@ -28,7 +28,7 @@ dependencies = [
   # Read for each published artifact's vector.yaml manifest. Declared explicitly rather
   # than leaned on transitively (it arrives via several deps today).
   "pyyaml>=6.0",
-  "sae-lens>=6.30.0",
+  "sae-lens>=6.61.5",
   "fastapi>=0.133.0,<0.137.0",
   "uvicorn>=0.34.0",
   "sentry-sdk[fastapi]>=2.24.1,<3",

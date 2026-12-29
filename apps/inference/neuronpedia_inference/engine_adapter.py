@@ -867,6 +867,7 @@ def dfa_from_v_and_probs(
     n_heads: int,
     n_kv_heads: int,
     head_dim: int,
+    value_constant: torch.Tensor | None = None,
 ) -> DfaResult:
     """Shared DFA math: per-head value (GQA-aware) x attention pattern x W_enc.
 
@@ -898,6 +899,11 @@ def dfa_from_v_and_probs(
     if n_kv_heads < n_heads:
         expansion_factor = attn_weights.shape[1] // v.shape[2]
         v = v.repeat_interleave(expansion_factor, dim=2)
+
+    # An SAE that reads z without its constant part (`SaeLensSAE.load`, gpt2 att-kk) gets value
+    # vectors without it too. Otherwise the constant is credited to whatever the head attends to.
+    if value_constant is not None:
+        v = v - value_constant.to(device=device, dtype=op_dtype).view(n_heads, head_dim)
 
     # DFA sources are `hook_z` SAEs, whose d_in is the concatenated per-head attention
     # output, so W_enc's rows split evenly into (n_heads, head_dim). Checked rather than
@@ -994,6 +1000,7 @@ async def calculate_dfa(
         sae.W_enc,  # type: ignore[attr-defined]
         index,
         max_value_index,
+        value_constant=getattr(sae, "value_constant", None),
         **dims,
     )
 

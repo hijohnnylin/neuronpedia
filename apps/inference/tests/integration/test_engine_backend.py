@@ -101,11 +101,10 @@ BOS = "<|endoftext|>"
 
 # How far two rows of one batch may drift from each other. They go through a single batched
 # matmul, where a row's accumulation order depends on the tile it lands in, so two identical
-# prompts do NOT come back bit-for-bit: gpt2-small in float32 puts the two ~0.052 activations
-# about 3e-6 apart, which the SAE's ReLU -- sitting close to zero here -- amplifies out of the
-# residual stream. This is ~30x that spread, and still far tighter than any real defect on this
-# path: a row sliced from the wrong batch position, or one that attended to padding, moves the
-# value by percent rather than by 1e-4.
+# prompts need NOT come back bit-for-bit: gpt2-small in float32 puts a right-padded row's ~42.6
+# activation about 1.1e-5 from the same prompt sent alone. This is ~9x that spread, and still far
+# tighter than any real defect on this path: a row sliced from the wrong batch position, or one
+# that attended to padding, moves the value by percent rather than by 1e-4.
 BATCH_ROW_TOLERANCE = 1e-4
 
 
@@ -116,21 +115,19 @@ def test_activation_single_source_index_parity(engine_client: TestClient):
             "model": "openai-community/gpt2",
             "prompt": "Hello, world!",
             "source": "7-res-jb",
-            "index": "0",
+            "index": "16653",
         },
         headers={"X-SECRET-KEY": X_SECRET_KEY},
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
     values = data["activation"]["values"]
-    # NOTE: the original [134.72, ...] golden in test_activation_single.py is stale in
-    # this environment (transformers drift) and now fails on the TransformerLens path too.
-    # The current TLens path produces ~[0.0547, 0, 0, 0] (BOS position zeroed + stripped);
-    # the engine produces ~[0.0518, 0, 0, 0]. This asserts that current cross-backend parity.
+    # Computed outside the server: HF gpt2's residual, minus its per-position mean, through the
+    # SAELens weights in fp32. Without the centering the first two are 46.49 and 11.29.
     assert len(values) == 4
     assert data["activation"]["maxValueIndex"] == 0
-    assert values[0] == pytest.approx(0.053, abs=0.02)
-    assert pytest.approx(values[1:], abs=1e-3) == [0.0, 0.0, 0.0]
+    assert values[0] == pytest.approx(42.6474, abs=0.02)
+    assert pytest.approx(values[1:], abs=1e-3) == [8.1886, 0.0, 0.0]
     assert data["tokens"] == ["Hello", ",", " world", "!"]
 
 
@@ -167,7 +164,7 @@ def test_activation_single_batch_parity(engine_client: TestClient):
             "model": "openai-community/gpt2",
             "prompts": ["Hello, world!", "Hello, world!"],
             "source": "7-res-jb",
-            "index": "0",
+            "index": "16653",
         },
         headers={"X-SECRET-KEY": X_SECRET_KEY},
     )
@@ -203,7 +200,7 @@ def test_activation_single_batch_does_not_bleed_across_padded_rows(engine_client
     that is independent of the batch.
     """
     prompts = ["Hello, world!", "When Mary and John went to the store, John gave a drink to Mary."]
-    body = {"model": "openai-community/gpt2", "source": "7-res-jb", "index": "0"}
+    body = {"model": "openai-community/gpt2", "source": "7-res-jb", "index": "16653"}
 
     batch = engine_client.post(
         "/v1/activation/single-batch",
@@ -240,7 +237,7 @@ def test_activation_single_batch_agrees_with_activation_single(engine_client: Te
     the caller passed a string or a list of strings. On an `-att-` source that also moved DFA,
     since the destination is an index into `values`.
     """
-    body = {"model": "openai-community/gpt2", "source": "7-res-jb", "index": "0"}
+    body = {"model": "openai-community/gpt2", "source": "7-res-jb", "index": "16653"}
     single = engine_client.post(
         "/v1/activation/single",
         json={**body, "prompt": "Hello, world!"},

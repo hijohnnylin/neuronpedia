@@ -8,7 +8,7 @@
      "dfaTargetIndex": null,
      "dfaValues": null,
      "index": 9758,
-     "maxValue": 53.25,
+     "maxValue": 48.5,
      "maxValueIndex": 2,
      "rankedByLowest": null,
      "source": "7-res-jb",
@@ -16,10 +16,10 @@
      "values": [
       0.0,
       0.0,
-      53.25,
-      3.75,
+      48.5,
+      1.0078125,
       0.0,
-      5.59375
+      1.296875
      ]
     },
     {
@@ -27,7 +27,7 @@
      "dfaTargetIndex": null,
      "dfaValues": null,
      "index": 1049,
-     "maxValue": 46.25,
+     "maxValue": 38.75,
      "maxValueIndex": 4,
      "rankedByLowest": null,
      "source": "7-res-jb",
@@ -37,7 +37,7 @@
       0.0,
       0.0,
       0.0,
-      46.25,
+      38.75,
       0.0
      ]
     },
@@ -46,14 +46,14 @@
      "dfaTargetIndex": null,
      "dfaValues": null,
      "index": 5556,
-     "maxValue": 39.25,
+     "maxValue": 31.875,
      "maxValueIndex": 1,
      "rankedByLowest": null,
      "source": "7-res-jb",
      "sumValues": 0.0,
      "values": [
       0.0,
-      39.25,
+      31.875,
       0.0,
       0.0,
       0.0,
@@ -65,7 +65,7 @@
      "dfaTargetIndex": null,
      "dfaValues": null,
      "index": 16387,
-     "maxValue": 25.75,
+     "maxValue": 20.75,
      "maxValueIndex": 2,
      "rankedByLowest": null,
      "source": "7-res-jb",
@@ -73,7 +73,7 @@
      "values": [
       0.0,
       0.0,
-      25.75,
+      20.75,
       0.0,
       0.0,
       0.0
@@ -84,15 +84,15 @@
      "dfaTargetIndex": null,
      "dfaValues": null,
      "index": 20750,
-     "maxValue": 25.625,
+     "maxValue": 19.25,
      "maxValueIndex": 1,
      "rankedByLowest": null,
      "source": "7-res-jb",
      "sumValues": 0.0,
      "values": [
       0.0,
-      25.625,
-      6.1875,
+      19.25,
+      0.337890625,
       0.0,
       0.0,
       0.0
@@ -117,14 +117,14 @@
     "dfaMaxValue": null,
     "dfaTargetIndex": null,
     "dfaValues": null,
-    "maxValue": 53.25,
+    "maxValue": 48.5,
     "maxValueIndex": 1,
     "values": [
      0.0,
-     53.25,
-     3.75,
+     48.5,
+     1.0078125,
      0.0,
-     5.59375
+     1.296875
     ]
    },
    "tokens": [

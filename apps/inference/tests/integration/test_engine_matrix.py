@@ -74,7 +74,7 @@ def test_activation_single_across_engines(matrix_client: TestClient):
             "model": GPT2.model_id,
             "prompt": PROMPT,
             "source": "7-res-jb",
-            "index": "0",
+            "index": "16653",
         },
         headers={"X-SECRET-KEY": X_SECRET_KEY},
     )
@@ -82,7 +82,7 @@ def test_activation_single_across_engines(matrix_client: TestClient):
     data = resp.json()
     assert data["tokens"] == ["Hello", ",", " world", "!"]
     assert len(data["activation"]["values"]) == 4
-    assert data["activation"]["maxValue"] >= 0.0
+    assert data["activation"]["maxValue"] > 0.0
 
 
 def test_activation_all_across_engines(matrix_client: TestClient):

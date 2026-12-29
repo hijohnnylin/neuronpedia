@@ -24,6 +24,8 @@ from tests.harness import (
 )
 
 PROMPT = "Hello, world!"
+# A feature that fires on PROMPT. One that does not would compare zeros.
+INDEX = "16653"
 
 
 def _single_activation(client: TestClient) -> list[float]:
@@ -33,7 +35,7 @@ def _single_activation(client: TestClient) -> list[float]:
             "model": GPT2.model_id,
             "prompt": PROMPT,
             "source": "7-res-jb",
-            "index": "0",
+            "index": INDEX,
         },
         headers={"X-SECRET-KEY": X_SECRET_KEY},
     )
@@ -58,5 +60,6 @@ def test_activation_single_parity_across_engines():
         vllm_values = _single_activation(vllm_client)
 
     assert len(eager_values) == len(vllm_values) == 4
+    assert max(eager_values) > 1
     for e, v in zip(eager_values, vllm_values, strict=True):
         assert e == pytest.approx(v, abs=0.5), f"engine activation mismatch: eager={eager_values} vllm={vllm_values}"

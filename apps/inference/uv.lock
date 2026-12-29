@@ -2329,7 +2329,7 @@ requires-dist = [
     { name = "pytest", specifier = ">=8.1.1,<9" },
     { name = "python-dotenv", specifier = ">=1.0.1,<2" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "sae-lens", specifier = ">=6.30.0" },
+    { name = "sae-lens", specifier = ">=6.61.5" },
     { name = "safetensors", specifier = ">=0.4" },
     { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.24.1,<3" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=1.10,!=2.0,!=2.1.0" },
@@ -4096,7 +4096,7 @@ wheels = [
 
 [[package]]
 name = "sae-lens"
-version = "6.45.3"
+version = "6.61.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "babe" },
@@ -4110,15 +4110,14 @@ dependencies = [
     { name = "safetensors" },
     { name = "simple-parsing" },
     { name = "tenacity" },
-    { name = "transformer-lens", version = "2.16.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "transformer-lens", version = "3.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
+    { name = "transformer-lens" },
     { name = "transformers", version = "5.14.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "transformers", version = "5.25.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/93/207a7b2c9321ce4d3a98632c213aa36b998306cc343afd07e8026c5d2795/sae_lens-6.45.3.tar.gz", hash = "sha256:7c0d5dd7a6bbd2a496f319e7e6b64c296fd37b9beabe3650850760436d77b757", size = 275500, upload-time = "2026-07-04T06:57:08.399Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/93/4413fa46e02370a34c05f072364d7120111b0157a8ad25869a4369cc7ecf/sae_lens-6.61.5.tar.gz", hash = "sha256:caefa0959efd192c57fec1bd5ab184c1b07622f9ba956fd0d2b03362915fa558", size = 313835, upload-time = "2026-12-28T22:11:57.634Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/fd/48952ca707797b35ca7bf6fc60e1abb5cfe608300b05541fa6185aad1b08/sae_lens-6.45.3-py3-none-any.whl", hash = "sha256:6853c8f8432889a9b729c19419df03a6d53701d6375ee30d5d8e7e9cd243d646", size = 311703, upload-time = "2026-07-04T06:57:06.683Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/4b/d6d6eb2f00ee3d88e9ae6653f715bde14dc42cdd1837b0df6c11e453852b/sae_lens-6.61.5-py3-none-any.whl", hash = "sha256:77e0e0b4aa1a08309a4417cbe96e9daba5a75cc1d3b1ded1989d48e4e1981810", size = 351050, upload-time = "2026-12-28T22:11:55.963Z" },
 ]
 
 [[package]]
@@ -4783,79 +4782,36 @@ wheels = [
 
 [[package]]
 name = "transformer-lens"
-version = "2.16.1"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.13' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version >= '3.13' and platform_machine == 's390x' and sys_platform == 'linux'",
-    "python_full_version >= '3.13' and platform_machine != 'aarch64' and platform_machine != 's390x' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and sys_platform != 'linux'",
-    "python_full_version < '3.12' and sys_platform != 'linux'",
-    "python_full_version >= '3.13' and sys_platform != 'linux'",
-]
-dependencies = [
-    { name = "accelerate", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "beartype", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "better-abc", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "datasets", version = "5.0.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
-    { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' and sys_platform == 'linux'" },
-    { name = "einops", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "fancy-einsum", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "jaxtyping", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform != 'linux'" },
-    { name = "pandas", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "rich", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "sentencepiece", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "torch", version = "2.9.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
-    { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' and sys_platform == 'linux'" },
-    { name = "tqdm", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "transformers", version = "5.14.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
-    { name = "transformers", version = "5.25.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' and sys_platform == 'linux'" },
-    { name = "transformers-stream-generator", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "typeguard", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "typing-extensions", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-    { name = "wandb", marker = "python_full_version >= '3.13' or sys_platform != 'linux'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/91/96026f9de52e39e4385c503e2c79e355529ddf48eecade8c433fb9efa930/transformer_lens-2.16.1.tar.gz", hash = "sha256:62c92bb6b986af67cb5a1605da0f9b1a76a91cdf0cc05492c9faab716675b08e", size = 153889, upload-time = "2025-06-19T13:32:18.926Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/bf/fcf5e93e56d614025a5f732059ce924adac606cadf42b87c50e002ab7e5a/transformer_lens-2.16.1-py3-none-any.whl", hash = "sha256:fd59ab8c08d864d93a48f4e40ad20f437fc903e037e320cfd28c8d3f7a1817ce", size = 192023, upload-time = "2025-06-19T13:32:17.821Z" },
-]
-
-[[package]]
-name = "transformer-lens"
 version = "3.5.1"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version == '3.12.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and platform_machine != 'aarch64' and platform_machine != 's390x' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and platform_machine != 'aarch64' and platform_machine != 's390x' and sys_platform == 'linux'",
-]
 dependencies = [
-    { name = "accelerate", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "beartype", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "better-abc", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "einops", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "fancy-einsum", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "huggingface-hub", version = "2.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "jaxtyping", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
+    { name = "accelerate" },
+    { name = "beartype" },
+    { name = "better-abc" },
+    { name = "datasets", version = "5.0.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
+    { name = "einops" },
+    { name = "fancy-einsum" },
+    { name = "huggingface-hub", version = "1.24.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "huggingface-hub", version = "2.8.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
+    { name = "jaxtyping" },
+    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform != 'linux'" },
     { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "packaging", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "pandas", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "protobuf", version = "6.33.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and platform_machine != 's390x' and sys_platform == 'linux'" },
-    { name = "protobuf", version = "7.36.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and platform_machine == 's390x' and sys_platform == 'linux'" },
-    { name = "rich", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "sentencepiece", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "tqdm", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "transformers", version = "5.25.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "transformers-stream-generator", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "typeguard", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
-    { name = "wandb", marker = "python_full_version < '3.13' and sys_platform == 'linux'" },
+    { name = "packaging" },
+    { name = "pandas" },
+    { name = "protobuf", version = "6.33.6", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 's390x' or sys_platform != 'linux'" },
+    { name = "protobuf", version = "7.36.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 's390x' and sys_platform == 'linux'" },
+    { name = "rich" },
+    { name = "sentencepiece" },
+    { name = "torch", version = "2.9.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
+    { name = "tqdm" },
+    { name = "transformers", version = "5.14.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "transformers", version = "5.25.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
+    { name = "transformers-stream-generator" },
+    { name = "typeguard" },
+    { name = "typing-extensions" },
+    { name = "wandb" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ba/e4/d3bcb6d8a32b7985d509c754b29db770d01ac78ff89e10d3c23f989188f0/transformer_lens-3.5.1.tar.gz", hash = "sha256:b074717771b15518b0f2566dd212c068efcdc8d5651d37bfe2de63e4d3295147", size = 9530089, upload-time = "2026-07-02T15:52:41.44Z" }
 wheels = [

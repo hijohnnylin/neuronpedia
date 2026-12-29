@@ -587,7 +587,15 @@ class ActivationProcessor:
         """DFA for one feature (GQA-aware), backend-agnostic via the shared engine helper."""
         encoder = SAEManager.get_instance().get_sae(f"{layer_num}-{source_set}")
         v, attn_weights, dims = await self._dfa_layer_cache(model, tokens, layer_num)
-        return dfa_from_v_and_probs(v, attn_weights, encoder.W_enc, idx, max_value_index, **dims)
+        return dfa_from_v_and_probs(
+            v,
+            attn_weights,
+            encoder.W_enc,
+            idx,
+            max_value_index,
+            value_constant=getattr(encoder, "value_constant", None),
+            **dims,
+        )
 
     @staticmethod
     def _get_layer_num(sae_id: str) -> int:
